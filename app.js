@@ -64,7 +64,7 @@
   /* ───────── 저장소 (localStorage, 안 되면 메모리) ───────── */
   const SAMPLES = []; /* 온라인 판: 문제는 서버에서 받는다 */
   const SAMPLE_BOOKS = [];
-  const SAMPLE_REV = 9;
+  const SAMPLE_REV = 10;
   /* 기출 문제 은행 (bank.js). 예시 문제와 달리 '예시 지우기'로 지워지지 않는다 */
   const BANK = (window.MOJ_BANK || []).map((p) => Object.assign({ bank: true, created: Date.UTC(2026, 11, 19) + p.id }, p));
   const BANK_BOOKS = window.MOJ_BANK_BOOKS || [];
@@ -91,7 +91,7 @@
       if (!cur) db.problems.push(JSON.parse(JSON.stringify(sp)));
       else if (cur.sample) Object.assign(cur, JSON.parse(JSON.stringify(sp)));
     });
-    SAMPLE_BOOKS.forEach((b) => { const cb = db.books.find((x) => x.id === b.id); if (!cb) db.books.push(JSON.parse(JSON.stringify(b))); else Object.assign(cb, { title: b.title, desc: b.desc }); });
+    SAMPLE_BOOKS.forEach((b) => { const cb = db.books.find((x) => x.id === b.id); if (!cb) db.books.push(JSON.parse(JSON.stringify(b))); else Object.assign(cb, { title: b.title, desc: b.desc, pids: b.pids.slice() }); });
     db.problems.sort((a, b) => a.id - b.id);
     db.nextPid = Math.max(db.nextPid || 0, ...db.problems.map((p) => p.id + 1));
     db.nextBid = Math.max(db.nextBid || 0, ...db.books.map((b) => b.id + 1));
