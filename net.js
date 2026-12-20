@@ -101,7 +101,7 @@ window.MOJNet = (() => {
       ]);
       d.subs = subs.map((s) => ({ id: s.id, pid: s.pid, ans: s.answer, v: s.verdict, at: Date.parse(s.created_at) }));
       votes.forEach((v) => (d.votes[v.pid] = { lv: v.lv, units: v.units || [], note: v.note || '', at: Date.parse(v.at) }));
-      d.profile = { name: N.me.handle, bio: N.me.bio, bg: N.me.bg, accent: N.me.accent, badge: N.me.badge };
+      d.profile = { name: N.me.handle, bio: N.me.bio, bg: N.me.bg, accent: N.me.accent, badge: N.me.badge, avatar: N.me.avatar || '', banner: N.me.banner || '' };
     }
     return d;
   };

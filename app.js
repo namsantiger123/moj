@@ -574,6 +574,52 @@
   /* ───────── 프로필 ───────── */
   const BGS = { plain: '무늬 없음', grid: '모눈종이', coord: '좌표평면', wave: '사인파', dots: '격자점' };
   const ACCENTS = ['#16181D', ...M.TIERS.slice(0, 5).map((t) => t.color), '#9A3412'];
+  /* 티어 휘장: 그 티어를 달성하면 쓸 수 있다 */
+  function emblemSvg(ti) {
+    const t = M.TIERS[ti]; if (!t) return '';
+    const c = t.color, g = ti === 5 ? '#F2C94C' : '#fff', lt = ti === 5 ? '#F2C94C' : c;
+    let o = '';
+    if (ti >= 3) { /* 날개 */
+      const wing = (sx) => [0, 1, 2, 3].map((k) => `<path d="M${60 + sx * 40} ${52 + k * 9} q${sx * (22 - k * 3)} ${-14 + k * 2} ${sx * (30 - k * 5)} ${-4 + k * 6} q${-sx * 12} 2 ${-sx * (30 - k * 5)} ${8 + k}z" fill="${c}" stroke="${g}" stroke-width="1" opacity="${1 - k * 0.12}"/>`).join('');
+      o += wing(-1) + wing(1);
+    }
+    if (ti >= 2) { /* 월계수 */
+      for (let k = 0; k < 6; k++) { const a = (200 + k * 22) * Math.PI / 180, b = (-20 - k * 22) * Math.PI / 180;
+        [a, b].forEach((q, j) => { const x = 60 + 45 * Math.cos(q), y = 60 - 45 * Math.sin(q) + 8; o += `<ellipse cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" rx="3.2" ry="7" transform="rotate(${(j ? 1 : -1) * (30 + k * 22)} ${x.toFixed(1)} ${y.toFixed(1)})" fill="${lt}" opacity=".9"/>`; }); }
+    }
+    o += `<circle cx="60" cy="60" r="40" fill="none" stroke="${c}" stroke-width="${ti >= 4 ? 6 : 4.5}"/><circle cx="60" cy="60" r="${ti >= 4 ? 43.5 : 42.6}" fill="none" stroke="${g}" stroke-width="1.2" opacity=".9"/>`;
+    if (ti >= 4) o += `<circle cx="60" cy="60" r="36.8" fill="none" stroke="${g}" stroke-width="1" opacity=".8"/>`;
+    if (ti >= 1) { /* 꼭대기 장식 */
+      o += ti === 5 ? `<path d="M60 2 l5 10 11 1.5 -8 7.5 2 11 -10 -5.5 -10 5.5 2 -11 -8 -7.5 11 -1.5z" fill="#F2C94C" stroke="#141414" stroke-width="1"/>`
+        : `<path d="M60 ${ti >= 3 ? 4 : 9} l9 12 -9 ${ti >= 3 ? 12 : 9} -9 ${ti >= 3 ? -12 : -9}z" fill="${c}" stroke="${g}" stroke-width="1.3"/>`;
+    }
+    if (ti >= 4) o += `<path d="M60 96 l6 8 -6 8 -6 -8z" fill="${g === '#fff' ? c : g}" stroke="${g}" stroke-width="1"/>`;
+    /* 이름판 */
+    o += `<rect x="30" y="${ti >= 4 ? 100 : 96}" width="60" height="15" rx="4" fill="${c}" stroke="${g}" stroke-width="1"/><text x="60" y="${ti >= 4 ? 111 : 107}" text-anchor="middle" font-size="9" font-weight="800" fill="${ti === 5 ? '#F2C94C' : t.ink}" font-family="inherit">${t.name}</text>`;
+    return `<svg class="emb" viewBox="-6 -4 132 124" aria-hidden="true">${ti === 5 ? '<defs><radialGradient id="rg"><stop offset="60%" stop-color="#F2C94C" stop-opacity=".35"/><stop offset="100%" stop-color="#F2C94C" stop-opacity="0"/></radialGradient></defs><circle cx="60" cy="60" r="58" fill="url(#rg)"/>' : ''}${o}</svg>`;
+  }
+  const EMB_IDS = M.TIERS.map((t) => t.id);
+  function avatarHtml(prof) {
+    const ti = EMB_IDS.indexOf(prof.badge || '');
+    const inner = prof.avatar ? `<img src="${esc(prof.avatar)}" alt="">` : esc((prof.name || '?').slice(0, 1).toUpperCase());
+    return `<div class="avw${ti >= 0 ? ' has-emb' : ''}"><div class="ava" aria-hidden="true">${inner}</div>${ti >= 0 ? emblemSvg(ti) : ''}</div>`;
+  }
+  /* 사진을 줄여 데이터 URL로: 프로필 사진은 정사각형, 배경은 가로로 긴 직사각형 */
+  function shrinkImage(file, w, h, q) {
+    return new Promise((res, rej) => {
+      if (!file || !/^image\//.test(file.type)) { rej(new Error('그림 파일을 골라 주세요.')); return; }
+      const img = new Image(), url = URL.createObjectURL(file);
+      img.onload = () => {
+        const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+        const k = Math.max(w / img.width, h / img.height), sw = w / k, sh = h / k;
+        const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, w, h);
+        cx.drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2, sw, sh, 0, 0, w, h);
+        URL.revokeObjectURL(url); res(cv.toDataURL('image/jpeg', q));
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('그림을 읽지 못했습니다.')); };
+      img.src = url;
+    });
+  }
   function viewProfile(other) {
     if (ONLINE && !N.me && !other) { location.hash = '#login'; return; }
     const r = S.rating(db), ut = S.userTier(r.total), st = S.streak(db);
@@ -588,11 +634,11 @@
     const cl = S.classOf(solvedP.map((p) => p.lv));
     const accent = db.profile.accent || '#16181D';
     view.innerHTML = `
-      <section class="pban bg-${esc(db.profile.bg || 'grid')}" style="--pa:${accent}">
+      <section class="pban ${db.profile.banner ? 'bg-photo' : 'bg-' + esc(db.profile.bg || 'grid')}" style="--pa:${accent}${db.profile.banner ? `;background-image:linear-gradient(rgba(0,0,0,.25),rgba(0,0,0,.45)),url('${esc(db.profile.banner)}')` : ''}">
         <div class="pid">
-          <div class="ava" aria-hidden="true">${esc((db.profile.name || '?').slice(0, 1).toUpperCase())}</div>
+          ${avatarHtml(db.profile)}
           <div><div class="row"><h1 class="pname">${esc(db.profile.name)}</h1></div>
-          <p class="pbio">${esc(db.profile.bio || '한 줄 소개를 적어 보세요.')}</p></div>
+          <p class="pbio">${esc(db.profile.bio || (other ? '' : '상태 메시지를 적어 보세요.'))}</p></div>
           ${other ? '' : '<button class="btn sm" id="pedit" style="margin-left:auto">꾸미기</button>'}
         </div>
       </section>
@@ -630,21 +676,35 @@
     if (other) return;
     document.getElementById('pedit').addEventListener('click', () => {
       const box = document.getElementById('pdlg');
+      const myTi = ut.lv ? Math.ceil(ut.lv / 5) - 1 : -1;
+      let bg = db.profile.bg || 'grid', ac = accent, av = db.profile.avatar || '', bn = db.profile.banner || '', em = db.profile.badge || '';
       box.innerHTML = `<div class="panel ed" style="margin-top:20px" role="region" aria-label="프로필 꾸미기"><div class="ph"><h2>프로필 꾸미기</h2></div>
         ${ONLINE ? '' : `<label class="f">이름<input type="text" id="fn" value="${esc(db.profile.name)}" maxlength="24"></label>`}
-        <label class="f">한 줄 소개<input type="text" id="fb" value="${esc(db.profile.bio || '')}" maxlength="60"></label>
+        <label class="f">상태 메시지<input type="text" id="fb" value="${esc(db.profile.bio || '')}" maxlength="60" placeholder="예: 오늘은 적분 10문제"></label>
+        <div class="f" style="font-size:14px;color:var(--mute)">프로필 사진<div class="row" style="align-items:center"><div id="avprev">${avatarHtml({ name: db.profile.name, avatar: av, badge: em })}</div><label class="btn sm">사진 고르기<input type="file" id="favf" accept="image/*" hidden></label><button type="button" class="btn sm" id="favx">사진 지우기</button></div></div>
+        <div class="f" style="font-size:14px;color:var(--mute)">배경 사진<div class="row" style="align-items:center"><div id="bnprev" class="bnprev" style="${bn ? `background-image:url('${esc(bn)}')` : ''}">${bn ? '' : '없음'}</div><label class="btn sm">사진 고르기<input type="file" id="fbnf" accept="image/*" hidden></label><button type="button" class="btn sm" id="fbnx">사진 지우기</button></div><p class="note" style="margin:6px 0 0">배경 사진이 있으면 아래 무늬와 색 대신 사진이 보입니다.</p></div>
         <div class="f" style="font-size:14px;color:var(--mute)">배경 무늬<div class="row">${Object.entries(BGS).map(([k, n]) => `<button type="button" class="chip ${((db.profile.bg || 'grid') === k) ? 'on' : ''}" data-bg="${k}" aria-pressed="${(db.profile.bg || 'grid') === k}">${n}</button>`).join('')}</div></div>
-        <div class="f" style="font-size:14px;color:var(--mute)">배경 색<div class="row">${ACCENTS.map((c) => `<button type="button" class="sw ${accent === c ? 'on' : ''}" data-ac="${c}" style="background:${c}" aria-label="색 ${c}" aria-pressed="${accent === c}"></button>`).join('')}</div></div>
+        <div class="f" style="font-size:14px;color:var(--mute)">배경 색<div class="row">${ACCENTS.map((c) => `<button type="button" class="sw ${accent === c ? 'on' : ''}" data-ac="${c}" style="background:${c}" aria-pressed="${accent === c}" aria-label="색 ${c}"></button>`).join('')}</div></div>
+        <div class="f" style="font-size:14px;color:var(--mute)">티어 휘장 <span class="small">(그 티어를 달성하면 쓸 수 있습니다)</span>
+          <div class="embs"><button type="button" class="embc ${em ? '' : 'on'}" data-em="" aria-pressed="${!em}"><span class="embn">없음</span></button>${M.TIERS.map((t, i) => { const ok = i <= myTi; return `<button type="button" class="embc ${em === t.id ? 'on' : ''}" data-em="${t.id}" ${ok ? '' : 'disabled'} aria-pressed="${em === t.id}" title="${ok ? t.name + ' 휘장' : t.name + ' 티어를 달성하면 쓸 수 있습니다'}">${emblemSvg(i)}<span class="embn">${ok ? esc(t.name) : '🔒 ' + esc(t.name)}</span></button>`; }).join('')}</div></div>
         <div class="row"><button class="btn pri" id="fsave">저장</button><button class="btn" id="fcancel">닫기</button></div></div>`;
-      let bg = db.profile.bg || 'grid', ac = accent;
+      const redrawAv = () => { document.getElementById('avprev').innerHTML = avatarHtml({ name: db.profile.name, avatar: av, badge: em }); };
       box.querySelectorAll('[data-bg]').forEach((b) => b.addEventListener('click', () => { bg = b.dataset.bg; box.querySelectorAll('[data-bg]').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); }));
       box.querySelectorAll('[data-ac]').forEach((b) => b.addEventListener('click', () => { ac = b.dataset.ac; box.querySelectorAll('[data-ac]').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); }));
+      box.querySelectorAll('[data-em]').forEach((b) => b.addEventListener('click', () => { em = b.dataset.em; box.querySelectorAll('[data-em]').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); redrawAv(); }));
+      document.getElementById('favf').addEventListener('change', async (e) => { try { av = await shrinkImage(e.target.files[0], 192, 192, 0.85); redrawAv(); } catch (er) { toast(er.message); } });
+      document.getElementById('favx').addEventListener('click', () => { av = ''; redrawAv(); });
+      const bnp = document.getElementById('bnprev');
+      document.getElementById('fbnf').addEventListener('change', async (e) => { try { bn = await shrinkImage(e.target.files[0], 1200, 320, 0.8); bnp.style.backgroundImage = `url('${bn}')`; bnp.textContent = ''; } catch (er) { toast(er.message); } });
+      document.getElementById('fbnx').addEventListener('click', () => { bn = ''; bnp.style.backgroundImage = ''; bnp.textContent = '없음'; });
       document.getElementById('fcancel').addEventListener('click', () => { box.innerHTML = ''; });
       document.getElementById('fsave').addEventListener('click', async () => {
-        const f = { bio: document.getElementById('fb').value.trim().slice(0, 80), bg, accent: ac };
+        if (em && EMB_IDS.indexOf(em) > myTi) { toast('아직 쓸 수 없는 휘장입니다.'); return; }
+        const f = { bio: document.getElementById('fb').value.trim().slice(0, 80), bg, accent: ac, avatar: av, banner: bn, badge: em };
         if (ONLINE) { try { await N.saveProfile(f); } catch (e) { toast(e.message); return; } }
         else f.name = document.getElementById('fn').value.trim() || '나';
         Object.assign(db.profile, f);
+        if (ONLINE && N.me) Object.assign(N.me, f);
         save(); toast('프로필을 저장했습니다.'); viewProfile(); drawMe();
       });
       box.scrollIntoView({ behavior: 'smooth' });
@@ -1065,7 +1125,7 @@
     N.userPage(h).then((u) => {
       if (!u) { view.innerHTML = '<div class="panel empty">없는 회원입니다.</div>'; return; }
       const saved = db;
-      db = fakeDb((u.subs || []).map((x, i) => ({ id: i, pid: x.pid, v: x.v, at: x.at })), 0, { name: u.handle, bio: u.bio, bg: u.bg, accent: u.accent, badge: u.badge });
+      db = fakeDb((u.subs || []).map((x, i) => ({ id: i, pid: x.pid, v: x.v, at: x.at })), 0, { name: u.handle, bio: u.bio, bg: u.bg, accent: u.accent, badge: u.badge, avatar: u.avatar, banner: u.banner });
       try { viewProfile(true); } finally { db = saved; }
     }).catch((e) => { view.innerHTML = `<div class="panel empty">${esc(e.message)}</div>`; });
   }
