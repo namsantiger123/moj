@@ -1,0 +1,178 @@
+/* MOJ 서버 연결 (Supabase). config.js에 주소와 공개 키가 있으면 온라인으로, 없으면 이 기기에만 저장하는 방식으로 돈다. */
+window.MOJNet = (() => {
+  const cfg = window.MOJ_CONFIG || {};
+  const online = !!(cfg.url && cfg.key && window.supabase && window.supabase.createClient);
+  const sb = online ? window.supabase.createClient(cfg.url, cfg.key, { auth: { persistSession: true, autoRefreshToken: true } }) : null;
+  const HANDLE = /^[A-Za-z0-9_]{3,20}$/;
+  /* 로그인은 아이디로 한다. Supabase 인증에는 이메일 꼴이 필요해서 아이디를 이메일 모양으로 바꿔 쓴다 (실제로 메일을 보내지 않음) */
+  const emailOf = (h) => h.toLowerCase() + '@' + (cfg.loginDomain || location.hostname);
+  const N = { online, sb, user: null, me: null };
+  const isAdmin = () => !!(N.me && (N.me.is_admin || N.me.is_super));
+  N.isAdmin = isAdmin;
+  N.isSuper = () => !!(N.me && N.me.is_super);
+
+  function fail(error, fallback) {
+    const m = (error && (error.message || error.msg)) || '';
+    if (/Invalid login credentials/i.test(m)) return '아이디 또는 비밀번호가 맞지 않습니다.';
+    if (/already registered|already exists|duplicate|Database error saving new user/i.test(m)) return '이미 있는 아이디입니다.';
+    if (/Password should be|weak/i.test(m)) return '비밀번호는 6자 이상이어야 합니다.';
+    if (/rate limit|too many/i.test(m)) return '요청이 너무 많습니다. 잠시 뒤 다시 해 주세요.';
+    if (/Failed to fetch|NetworkError|network/i.test(m)) return '서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.';
+    return m && /[가-힣]/.test(m) ? m : fallback || '서버에서 처리하지 못했습니다.';
+  }
+  N.fail = fail;
+  async function must(q, msg) { const { data, error } = await q; if (error) throw new Error(fail(error, msg)); return data; }
+
+  async function loadMe() {
+    N.me = null;
+    if (!N.user) return;
+    const { data } = await sb.from('profiles').select('*').eq('id', N.user.id).maybeSingle();
+    N.me = data || null;
+  }
+  N.init = async () => {
+    if (!online) return;
+    const { data } = await sb.auth.getSession();
+    N.user = (data && data.session && data.session.user) || null;
+    await loadMe();
+  };
+
+  N.signUp = async (handle, pw) => {
+    if (!HANDLE.test(handle)) throw new Error('아이디는 영문, 숫자, 밑줄(_)로 3~20자입니다.');
+    if (pw.length < 6) throw new Error('비밀번호는 6자 이상이어야 합니다.');
+    const { data: same } = await sb.from('profiles').select('id').ilike('handle', handle.replace(/_/g, '\\_')).limit(1);
+    if (same && same.length) throw new Error('이미 있는 아이디입니다.');
+    const { data, error } = await sb.auth.signUp({ email: emailOf(handle), password: pw, options: { data: { handle } } });
+    if (error) throw new Error(fail(error, '가입하지 못했습니다.'));
+    if (!data.session) throw new Error('가입은 되었지만 바로 로그인되지 않았습니다. 관리자가 Supabase의 이메일 확인(Confirm email)을 꺼야 합니다.');
+    N.user = data.user; await loadMe();
+  };
+  N.signIn = async (handle, pw) => {
+    const { data, error } = await sb.auth.signInWithPassword({ email: emailOf(handle.trim()), password: pw });
+    if (error) throw new Error(fail(error, '로그인하지 못했습니다.'));
+    N.user = data.user; await loadMe();
+  };
+  N.signOut = async () => { await sb.auth.signOut(); N.user = null; N.me = null; };
+  N.changePassword = async (pw) => {
+    if (pw.length < 6) throw new Error('비밀번호는 6자 이상이어야 합니다.');
+    const { error } = await sb.auth.updateUser({ password: pw });
+    if (error) throw new Error(fail(error, '비밀번호를 바꾸지 못했습니다.'));
+  };
+
+  async function all(table, cols, order) {
+    const out = [];
+    for (let from = 0; ; from += 1000) {
+      let q = sb.from(table).select(cols).range(from, from + 999);
+      if (order) q = q.order(order, { ascending: true });
+      const rows = await must(q, '목록을 불러오지 못했습니다.');
+      out.push(...rows);
+      if (rows.length < 1000) return out;
+    }
+  }
+
+  /* 화면이 쓰는 저장소 모양으로 서버 데이터를 모은다 */
+  N.load = async () => {
+    const [probs, books, stats] = await Promise.all([
+      all('problems', 'id,data,status,author,note,created_at', 'id'),
+      all('books', 'id,title,descr,pids', 'id'),
+      must(sb.rpc('problem_stats'), '통계를 불러오지 못했습니다.'),
+    ]);
+    const secrets = N.user ? await all('problem_secrets', 'id,answers,solution', 'id') : [];
+    const sec = new Map(secrets.map((s) => [s.id, s]));
+    const toP = (r) => {
+      const p = Object.assign({}, r.data, { id: r.id, status: r.status, author: r.author, note: r.note, created: Date.parse(r.created_at) });
+      const s = sec.get(r.id);
+      if (s) merge(p, s);
+      return p;
+    };
+    const ps = probs.map(toP);
+    const d = {
+      v: 1, online: true,
+      problems: ps.filter((p) => p.status === 'approved'),
+      hidden: ps.filter((p) => p.status !== 'approved'),
+      books: books.map((b) => ({ id: b.id, title: b.title, desc: b.descr, pids: b.pids || [] })),
+      subs: [], votes: {}, nextPid: 0, nextSid: 0, nextBid: 0,
+      stats: new Map(stats.map((s) => [s.pid, { tries: +s.tries, acs: +s.acs, solvers: +s.solvers }])),
+      profile: { name: '손님' },
+    };
+    if (N.me) {
+      const [subs, votes] = await Promise.all([
+        must(sb.from('submissions').select('id,pid,answer,verdict,created_at').eq('user_id', N.user.id).order('id').limit(10000), '제출을 불러오지 못했습니다.'),
+        must(sb.from('votes').select('pid,lv,units,note,at').eq('user_id', N.user.id), '의견을 불러오지 못했습니다.'),
+      ]);
+      d.subs = subs.map((s) => ({ id: s.id, pid: s.pid, ans: s.answer, v: s.verdict, at: Date.parse(s.created_at) }));
+      votes.forEach((v) => (d.votes[v.pid] = { lv: v.lv, units: v.units || [], note: v.note || '', at: Date.parse(v.at) }));
+      d.profile = { name: N.me.handle, bio: N.me.bio, bg: N.me.bg, accent: N.me.accent, badge: N.me.badge };
+    }
+    return d;
+  };
+  function merge(p, s) {
+    if (p.type === 'multi') { const pa = (s.answers && s.answers.parts) || []; p.parts = (p.parts || []).map((x, i) => Object.assign({}, x, { answers: pa[i] || [] })); }
+    else p.answers = (s.answers && s.answers.answers) || [];
+    p.solution = s.solution || '';
+    p.hasSecret = true;
+  }
+  N.merge = merge;
+
+  N.submit = async (pid, answer) => {
+    const { data, error } = await sb.functions.invoke('judge', { body: { pid, answer } });
+    if (error) {
+      let msg = '';
+      try { const b = await error.context.json(); msg = b && b.error; } catch (e) { /* 본문 없음 */ }
+      throw new Error(msg || fail(error, '채점 서버에 연결하지 못했습니다.'));
+    }
+    return data;
+  };
+  N.solution = async (pid) => { const rows = await must(sb.rpc('get_solution', { pid }), '해설을 불러오지 못했습니다.'); return rows && rows[0]; };
+  N.vote = async (pid, v) => must(sb.from('votes').upsert({ user_id: N.user.id, pid, lv: v.lv, units: v.units, note: v.note, at: new Date().toISOString() }), '의견을 저장하지 못했습니다.');
+  N.saveProfile = async (f) => must(sb.from('profiles').update(f).eq('id', N.user.id), '프로필을 저장하지 못했습니다.');
+  N.status = async (lim, pid) => must(sb.rpc('status_feed', { lim: lim || 100, only_pid: pid || null }), '채점 현황을 불러오지 못했습니다.');
+  N.ranking = async () => must(sb.rpc('ranking'), '랭킹을 불러오지 못했습니다.');
+  N.userPage = async (h) => { const r = await must(sb.rpc('user_page', { h }), '회원 정보를 불러오지 못했습니다.'); return r && r[0]; };
+
+  /* 문제 저장: 관리자는 바로 공개, 회원은 승인 대기로 낸다 */
+  function split(p) {
+    const pub = JSON.parse(JSON.stringify(p));
+    ['answers', 'solution', 'sample', 'bank', 'created', 'status', 'author', 'note', 'hasSecret', 'live'].forEach((k) => delete pub[k]);
+    let s;
+    if (p.type === 'multi') { s = { parts: p.parts.map((x) => x.answers) }; pub.parts = pub.parts.map((x) => { const y = Object.assign({}, x); delete y.answers; return y; }); }
+    else s = { answers: p.answers };
+    return { pub, s, sol: p.solution || '' };
+  }
+  N.saveProblem = async (p, isNew) => {
+    const { pub, s, sol } = split(p);
+    if (isAdmin()) {
+      await must(sb.from('problems').upsert({ id: p.id, data: pub, status: 'approved', updated_at: new Date().toISOString() }), '문제를 저장하지 못했습니다.');
+      await must(sb.from('problem_secrets').upsert({ id: p.id, answers: s, solution: sol }), '정답을 저장하지 못했습니다.');
+      return p.id;
+    }
+    if (!isNew) throw new Error('이미 있는 문제는 관리자만 고칠 수 있습니다.');
+    return must(sb.rpc('propose_problem', { d: pub, s, sol }), '문제를 내지 못했습니다.');
+  };
+  N.deleteProblem = async (id) => must(sb.from('problems').delete().eq('id', id), '문제를 지우지 못했습니다.');
+  N.review = async (pid, approve, lv, why) => must(sb.rpc('review_problem', { pid, approve, lv: lv || 0, why: why || '' }), '처리하지 못했습니다.');
+  N.saveBook = async (b) => must(sb.from('books').upsert({ id: b.id, title: b.title, descr: b.desc || '', pids: b.pids }), '문제집을 저장하지 못했습니다.');
+  N.deleteBook = async (id) => must(sb.from('books').delete().eq('id', id), '문제집을 지우지 못했습니다.');
+  N.admins = async () => must(sb.from('profiles').select('handle,is_admin,is_super').or('is_admin.eq.true,is_super.eq.true'), '관리자 목록을 불러오지 못했습니다.');
+  N.setAdmin = async (h, flag) => must(sb.rpc('set_admin', { target: h, flag }), '관리자를 바꾸지 못했습니다.');
+
+  /* 공지·게시판·대회: {id, data, uid, at} 행 */
+  N.rows = async (t) => (await must(sb.from(t).select('id,data,uid,at').order('at', { ascending: false }).limit(1000), '불러오지 못했습니다.'))
+    .map((r) => Object.assign({}, r.data, { id: r.id, uid: r.uid, at: (r.data && r.data.at) || Date.parse(r.at) }));
+  N.put = async (t, id, body, isNew) => {
+    const data = Object.assign({}, body); delete data.id; delete data.uid;
+    if (isNew) return must(sb.from(t).insert({ id, data }), '저장하지 못했습니다.');
+    return must(sb.from(t).update({ data }).eq('id', id), '저장하지 못했습니다.');
+  };
+  N.del = async (t, id) => must(sb.from(t).delete().eq('id', id), '지우지 못했습니다.');
+  N.contestBoard = async (cid) => must(sb.rpc('contest_board', { cid }), '순위표를 불러오지 못했습니다.');
+  N.watch = (t, cb) => sb.channel('moj-' + t).on('postgres_changes', { event: '*', schema: 'public', table: t }, cb).subscribe();
+  /* 다른 탭에서 로그인·로그아웃한 경우. 콜백 안에서 바로 서버를 부르면 멈출 수 있어 한 박자 미룬다 */
+  N.onAuth = (cb) => sb.auth.onAuthStateChange((ev, session) => {
+    if (ev !== 'SIGNED_OUT' && ev !== 'SIGNED_IN') return;
+    const uid = session && session.user ? session.user.id : null;
+    if (uid === (N.user ? N.user.id : null) && (uid === null || N.me)) return; /* 이미 반영됨 */
+    setTimeout(async () => { N.user = session ? session.user : null; await loadMe(); cb(ev); }, 0);
+  });
+
+  return N;
+})();
