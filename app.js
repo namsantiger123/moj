@@ -582,9 +582,6 @@
     const subj = S.subjectStats(db).filter((s) => s.total);
     const maxScore = Math.max(1, ...subj.map((s) => s.score));
     const units = S.unitStats(db).filter((u) => u.total).sort((a, b) => b.score - a.score);
-    const ach = S.achievements(db);
-    const got = ach.filter((a) => a.got);
-    const shown = ach.find((a) => a.id === db.profile.badge && a.got);
     const recent = [...fa.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([id, at]) => ({ p: P.get(id), at })).filter((x) => x.p);
     const cl = S.classOf(solvedP.map((p) => p.lv));
     const accent = db.profile.accent || '#16181D';
@@ -592,7 +589,7 @@
       <section class="pban bg-${esc(db.profile.bg || 'grid')}" style="--pa:${accent}">
         <div class="pid">
           <div class="ava" aria-hidden="true">${esc((db.profile.name || '?').slice(0, 1).toUpperCase())}</div>
-          <div><div class="row"><h1 class="pname">${esc(db.profile.name)}</h1>${shown ? `<span class="chip on" title="${esc(shown.desc)}">${esc(shown.name)}</span>` : ''}</div>
+          <div><div class="row"><h1 class="pname">${esc(db.profile.name)}</h1></div>
           <p class="pbio">${esc(db.profile.bio || '한 줄 소개를 적어 보세요.')}</p></div>
           ${other ? '' : '<button class="btn sm" id="pedit" style="margin-left:auto">꾸미기</button>'}
         </div>
@@ -625,9 +622,6 @@
             <div class="dist">${cl.prog.map((c) => `<div class="r" style="grid-template-columns:64px minmax(0,1fr) 44px"><span class="${c.done ? '' : 'muted'}">Class ${c.k}</span><div class="pbar"><i style="width:${(100 * c.have) / c.need}%"></i></div><em>${c.have}/${c.need}</em></div>`).join('')}</div>
             <p class="note">클래스 k는 정해진 티어 이상 문제를 일정 개수 풀면 오릅니다. 문제가 많이 쌓이면 관리자가 클래스별 문제 목록을 직접 정하는 방식으로 바꿀 수 있습니다.</p>
           </div>
-          <div class="panel"><div class="ph"><h2>업적</h2><span class="small muted">${got.length} / ${ach.length}</span></div>
-            <div class="achs">${ach.map((a) => `<span class="ach ${a.got ? 'got' : ''}" title="${esc(a.desc)}"${a.color && a.got ? ` style="--c:${a.color};--k:${a.ink};--r:${a.ring || 'transparent'}"` : ''}>${esc(a.name)}</span>`).join('')}</div>
-          </div>
         </div>
       </section>
       <div id="pdlg"></div>`;
@@ -639,14 +633,13 @@
         <label class="f">한 줄 소개<input type="text" id="fb" value="${esc(db.profile.bio || '')}" maxlength="60"></label>
         <div class="f" style="font-size:14px;color:var(--mute)">배경 무늬<div class="row">${Object.entries(BGS).map(([k, n]) => `<button type="button" class="chip ${((db.profile.bg || 'grid') === k) ? 'on' : ''}" data-bg="${k}" aria-pressed="${(db.profile.bg || 'grid') === k}">${n}</button>`).join('')}</div></div>
         <div class="f" style="font-size:14px;color:var(--mute)">배경 색<div class="row">${ACCENTS.map((c) => `<button type="button" class="sw ${accent === c ? 'on' : ''}" data-ac="${c}" style="background:${c}" aria-label="색 ${c}" aria-pressed="${accent === c}"></button>`).join('')}</div></div>
-        <label class="f">이름 옆에 달 업적<select id="fbd"><option value="">없음</option>${got.map((a) => `<option value="${a.id}" ${db.profile.badge === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>
         <div class="row"><button class="btn pri" id="fsave">저장</button><button class="btn" id="fcancel">닫기</button></div></div>`;
       let bg = db.profile.bg || 'grid', ac = accent;
       box.querySelectorAll('[data-bg]').forEach((b) => b.addEventListener('click', () => { bg = b.dataset.bg; box.querySelectorAll('[data-bg]').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); }));
       box.querySelectorAll('[data-ac]').forEach((b) => b.addEventListener('click', () => { ac = b.dataset.ac; box.querySelectorAll('[data-ac]').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); }));
       document.getElementById('fcancel').addEventListener('click', () => { box.innerHTML = ''; });
       document.getElementById('fsave').addEventListener('click', async () => {
-        const f = { bio: document.getElementById('fb').value.trim().slice(0, 80), bg, accent: ac, badge: document.getElementById('fbd').value };
+        const f = { bio: document.getElementById('fb').value.trim().slice(0, 80), bg, accent: ac };
         if (ONLINE) { try { await N.saveProfile(f); } catch (e) { toast(e.message); return; } }
         else f.name = document.getElementById('fn').value.trim() || '나';
         Object.assign(db.profile, f);
@@ -666,7 +659,7 @@
         const box = document.getElementById('rkbox'); if (!box) return;
         const list = rows.map((u) => { const d = fakeDb((u.solved || []).map((pid) => ({ pid, v: 'AC', at: 0 })), +u.votes, {}); const rr = S.rating(d); return { h: u.handle, r: rr, t: S.userTier(rr.total) }; })
           .sort((a, b) => b.r.total - a.r.total || b.r.solved - a.r.solved || a.h.localeCompare(b.h));
-        box.innerHTML = `<div class="scroll"><table class="stack"><thead><tr><th>순위</th><th>아이디</th><th>티어</th><th>레이팅</th><th>클래스</th><th>푼 문제</th></tr></thead><tbody>${list.map((x, i) => `<tr${N.me && N.me.handle === x.h ? ' class="me"' : ''}><td class="n">${i + 1}</td><td><a href="#u/${encodeURIComponent(x.h)}"><b>${esc(x.h)}</b></a></td><td>${tierChip(x.t.lv)}</td><td>${x.r.total.toLocaleString()}</td><td>${x.r.cls || '–'}</td><td>${x.r.solved}</td></tr>`).join('')}</tbody></table></div>`;
+        box.innerHTML = `<div class="scroll"><table class="stack"><thead><tr><th>순위</th><th>아이디</th><th>티어</th><th>레이팅</th><th>클래스</th><th>푼 문제</th></tr></thead><tbody>${list.map((x, i) => `<tr${N.me && N.me.handle === x.h ? ' class="mine"' : ''}><td class="n">${i + 1}</td><td><a href="#u/${encodeURIComponent(x.h)}"><b>${esc(x.h)}</b></a></td><td>${tierChip(x.t.lv)}</td><td>${x.r.total.toLocaleString()}</td><td>${x.r.cls || '–'}</td><td>${x.r.solved}</td></tr>`).join('')}</tbody></table></div>`;
       }).catch((e) => { const box = document.getElementById('rkbox'); if (box) box.innerHTML = `<p class="muted">${esc(e.message)}</p>`; });
       return;
     }
@@ -685,7 +678,7 @@
     view.innerHTML = `<h1 class="pt">티어</h1>
       <p class="sub">문제 난이도는 피타고라스부터 리만까지 6티어, 티어마다 V(쉬움)부터 I(어려움)까지 5단계로 모두 30단계입니다. 내 티어는 solved.ac처럼 레이팅으로 정합니다. 레이팅은 푼 문제 중 어려운 순서로 100개의 단계 번호를 더하고, 푼 문제 수·클래스·난이도 기여 보너스를 더한 값입니다. 레이팅 경계는 solved.ac보다 넓게 잡아서 티어가 천천히 오릅니다. 높은 티어에 가려면 어려운 문제를 많이 풀어야 합니다.</p>
       <div class="panel"><div class="scroll"><table class="ladder"><thead><tr><th>단계</th><th>이름</th><th style="text-align:right">문제 점수</th><th style="text-align:right">문제 XP</th><th style="text-align:right">이 티어가 되는 레이팅</th><th style="text-align:right">문제 수</th></tr></thead>
-      <tbody>${M.LEVELS.slice().reverse().map((L) => `<tr class="${L.lv === ut.lv ? 'me' : ''}"><td>${badge(L.lv)}</td><td>${esc(L.label)}${L.lv === ut.lv ? ' <span class="chip on">지금 내 티어</span>' : ''}</td><td class="x">${L.lv}</td><td class="x">${L.xp.toLocaleString()}</td><td class="x">${S.THRESH[L.lv - 1].toLocaleString()}</td><td class="x">${counts[L.lv] || 0}</td></tr>`).join('')}</tbody></table></div></div>`;
+      <tbody>${M.LEVELS.slice().reverse().map((L) => `<tr class="${L.lv === ut.lv ? 'mine' : ''}"><td>${badge(L.lv)}</td><td>${esc(L.label)}${L.lv === ut.lv ? ' <span class="chip on">지금 내 티어</span>' : ''}</td><td class="x">${L.lv}</td><td class="x">${L.xp.toLocaleString()}</td><td class="x">${S.THRESH[L.lv - 1].toLocaleString()}</td><td class="x">${counts[L.lv] || 0}</td></tr>`).join('')}</tbody></table></div></div>`;
   }
 
   /* ───────── 문제집 ───────── */

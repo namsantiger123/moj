@@ -254,7 +254,7 @@ window.MOJExt = (() => {
   };
   function boardRows(c, rows) {
     rows.sort((a, b) => b.solved - a.solved || a.pen - b.pen);
-    return rows.length ? `<div class="scroll"><table class="sb"><thead><tr><th>순위</th><th>이름</th><th>맞힘</th><th>패널티</th>${c.pids.map((_, i) => `<th>${LET(i)}</th>`).join('')}</tr></thead><tbody>${rows.map((r, i) => `<tr class="${r.me ? 'me' : ''}"><td>${i + 1}</td><td>${esc(r.nick)}</td><td><b>${r.solved}</b></td><td>${r.pen}</td>${r.cells.map((x) => `<td class="${x.ac != null ? 'ok' : x.wa ? 'no' : ''}">${x.ac != null ? `+${x.wa || ''}<br><small>${Math.floor(x.ac / 60000)}</small>` : x.wa ? `-${x.wa}` : ''}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '<div class="empty">아직 제출이 없습니다.</div>';
+    return rows.length ? `<div class="scroll"><table class="sb"><thead><tr><th>순위</th><th>이름</th><th>맞힘</th><th>패널티</th>${c.pids.map((_, i) => `<th>${LET(i)}</th>`).join('')}</tr></thead><tbody>${rows.map((r, i) => `<tr class="${r.me ? 'mine' : ''}"><td>${i + 1}</td><td>${esc(r.nick)}</td><td><b>${r.solved}</b></td><td>${r.pen}</td>${r.cells.map((x) => `<td class="${x.ac != null ? 'ok' : x.wa ? 'no' : ''}">${x.ac != null ? `+${x.wa || ''}<br><small>${Math.floor(x.ac / 60000)}</small>` : x.wa ? `-${x.wa}` : ''}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '<div class="empty">아직 제출이 없습니다.</div>';
   }
   function serverBoard(c) {
     A.net.contestBoard(c.id).then((rs) => {
@@ -278,7 +278,7 @@ window.MOJExt = (() => {
       return { nick: r.nick || '익명', me: r.id === C.uid, solved, pen, cells };
     }).filter((r) => r.cells.some((x) => x.ac != null || x.wa));
     rows.sort((a, b) => b.solved - a.solved || a.pen - b.pen);
-    return rows.length ? `<div class="scroll"><table class="sb"><thead><tr><th>순위</th><th>이름</th><th>맞힘</th><th>패널티</th>${c.pids.map((_, i) => `<th>${LET(i)}</th>`).join('')}</tr></thead><tbody>${rows.map((r, i) => `<tr class="${r.me ? 'me' : ''}"><td>${i + 1}</td><td>${esc(r.nick)}</td><td><b>${r.solved}</b></td><td>${r.pen}</td>${r.cells.map((x) => `<td class="${x.ac != null ? 'ok' : x.wa ? 'no' : ''}">${x.ac != null ? `+${x.wa || ''}<br><small>${Math.floor(x.ac / 60000)}</small>` : x.wa ? `-${x.wa}` : ''}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '<div class="empty">아직 제출이 없습니다.</div>';
+    return rows.length ? `<div class="scroll"><table class="sb"><thead><tr><th>순위</th><th>이름</th><th>맞힘</th><th>패널티</th>${c.pids.map((_, i) => `<th>${LET(i)}</th>`).join('')}</tr></thead><tbody>${rows.map((r, i) => `<tr class="${r.me ? 'mine' : ''}"><td>${i + 1}</td><td>${esc(r.nick)}</td><td><b>${r.solved}</b></td><td>${r.pen}</td>${r.cells.map((x) => `<td class="${x.ac != null ? 'ok' : x.wa ? 'no' : ''}">${x.ac != null ? `+${x.wa || ''}<br><small>${Math.floor(x.ac / 60000)}</small>` : x.wa ? `-${x.wa}` : ''}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '<div class="empty">아직 제출이 없습니다.</div>';
   }
   let tick = 0;
   views.contest = (id) => {

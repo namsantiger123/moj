@@ -57,7 +57,7 @@ details.sol summary{cursor:pointer;font-weight:600}
 
 /* 티어 표 */
 .ladder td.x{font-variant-numeric:tabular-nums;text-align:right}
-.ladder tr.me td{background:var(--soft)}
+.ladder tr.mine td{background:var(--soft)}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--btn);color:var(--btnk);padding:12px 18px;border-radius:10px;font-size:15px;z-index:50;box-shadow:0 6px 24px rgba(0,0,0,.2)}
 .note{font-size:13px;color:var(--mute);margin-top:8px}
 .today .cond{background:transparent;border-color:color-mix(in srgb,var(--btnk) 30%,transparent);color:inherit}
