@@ -632,14 +632,14 @@
     ['함정', ['없음', '놓치기 쉬운 조건 하나', '여러 개']],
   ];
   const RMAX = RUBRIC.reduce((s, r) => s + r[1].length - 1, 0);
-  const rubricLv = (sc) => Math.max(1, Math.min(30, Math.round(sc.reduce((a, b) => a + b, 0) * 30 / RMAX)));
+  const rubricLv = (sc) => Math.max(1, Math.min(30, Math.round(1 + (sc.reduce((a, b) => a + b, 0) - 3) * 29 / 17)));
   function rubricHtml(p) {
     const sc = p.rubric, admin = ADMIN() && ONLINE;
     if (!sc && !admin) return '';
     const cur = sc || RUBRIC.map(() => 0);
     return `<details class="rub"><summary>난이도 채점표${sc ? ` · ${sc.reduce((a, b) => a + b, 0)}점 / ${RMAX}점` : ' · 아직 채점 안 됨'}</summary>
       <table class="rubt"><tbody>${RUBRIC.map(([name, lv], i) => `<tr><th>${name}</th><td>${admin ? `<select data-ri="${i}">${lv.map((t, k) => `<option value="${k}" ${cur[i] === k ? 'selected' : ''}>${k}점 · ${esc(t)}</option>`).join('')}</select>` : `<b>${cur[i]}</b> / ${lv.length - 1} · <span class="muted">${esc(lv[cur[i]])}</span>`}</td></tr>`).join('')}</tbody></table>
-      <p class="small muted">합계 × 30 ÷ ${RMAX}을 반올림한 값이 레벨입니다. (레벨 1~5 피타고라스, 6~10 뉴턴, 11~15 데카르트, 16~20 오일러, 21~25 가우스, 26~30 리만)</p>
+      <p class="small muted">합계가 3점 이하이면 레벨 1, 20점 이상이면 레벨 30이고, 그 사이는 1 + (합계 − 3) × 29 ÷ 17을 반올림합니다. (레벨 1~5 피타고라스, 6~10 뉴턴, 11~15 데카르트, 16~20 오일러, 21~25 가우스, 26~30 리만)</p>
       ${admin ? `<div class="row"><span class="small" id="rprev"></span><button class="btn sm pri" id="rsave">이 점수로 저장</button></div>` : ''}</details>`;
   }
   function bindRubric(p) {
