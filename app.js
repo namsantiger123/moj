@@ -308,7 +308,7 @@
     const pool = db.problems.filter((p) => !solved.has(p.id));
     const today = (pool.length ? pool : db.problems)[day % Math.max(1, (pool.length ? pool : db.problems).length)];
     const recs = S.recommend(db, 5);
-    const recent = [...db.problems].sort((a, b) => b.created - a.created).slice(0, 6);
+    const recent = [...db.problems].sort((a, b) => (b.created || 0) - (a.created || 0) || b.id - a.id).slice(0, 6);
     const counts = M.TIERS.map((t, i) => db.problems.filter((p) => Math.ceil(p.lv / 5) === i + 1).length);
     const maxC = Math.max(1, ...counts);
     view.innerHTML = `
