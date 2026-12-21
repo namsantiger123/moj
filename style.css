@@ -99,3 +99,8 @@ nav a{flex:none}
   table.ptable td.rt::before{content:"정답 비율 "}
 }
 @media(max-width:600px){.stack td[data-l=""]{padding-inline-start:12px}.stack td[data-l=""]::before{display:none}}
+/* 글 속 분수·수식이 윗줄·아랫줄과 붙지 않도록 */
+.stmt,.stmt p,.stmt li,.cond{line-height:2.05}
+.stmt .katex{padding:0 .06em}
+.stmt p .katex .mfrac,.stmt li .katex .mfrac,.cond .katex .mfrac{padding:.12em 0}
+.stmt .katex-display .katex{padding:0}

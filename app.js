@@ -247,7 +247,7 @@
     if (keep !== true) window.scrollTo(0, 0);
     const EV = (window.MOJExt && MOJExt.views) || {};
     if (EV[name]) { EV[name](arg); return; }
-    const V = { home: viewHome, problems: viewProblems, p: () => viewProblem(arg), status: viewStatus, wrong: viewWrong, rank: viewRank, books: viewBooks, book: () => viewBook(arg), bookedit: () => viewBookEdit(arg), tiers: viewTiers, profile: viewProfile, new: () => viewEdit(null), edit: () => viewEdit(arg), data: viewData, login: viewLogin, review: viewReview, account: viewAccount };
+    const V = { home: viewHome, problems: viewProblems, p: () => viewProblem(arg), status: viewStatus, wrong: viewWrong, rank: viewRank, books: viewBooks, book: () => viewBook(arg), bookedit: () => viewBookEdit(arg), tiers: viewTiers, profile: viewProfile, new: () => viewEdit(null), edit: () => viewEdit(arg), data: viewData, login: viewLogin, review: viewReview, account: viewAccount, sync: viewSync };
     (V[name] || viewHome)();
     /* 좁은 화면에서는 잔디를 최근 날짜 쪽으로 넘겨 둔다 */
     document.querySelectorAll('.grass').forEach((g) => { const sc = g.parentElement; sc.scrollLeft = sc.scrollWidth; });
@@ -423,7 +423,7 @@
         </article>
         <aside class="side">
           <div class="panel"><dl class="kv"><dt>티어</dt><dd>${esc(L.label)}</dd><dt>경험치</dt><dd>${L.xp} XP</dd><dt>답 유형</dt><dd>${esc(J.TYPES[p.type] ? J.TYPES[p.type].name : '값')}</dd><dt>정답 비율</dt><dd>${rateOf(p.id)}</dd></dl>
-            ${p.status && p.status !== 'approved' ? `<p class="note"><b>${p.status === 'pending' ? '승인 대기 중' : '반려됨'}</b>${p.note ? ' · ' + esc(p.note) : ''}</p>` : ''}${ADMIN() ? `<p class="note"><a href="#edit-${p.id}">이 문제 고치기</a></p>` : ''}</div>
+            ${p.status && p.status !== 'approved' ? `<p class="note"><b>${p.status === 'pending' ? '승인 대기 중' : '반려됨'}</b>${p.note ? ' · ' + esc(p.note) : ''}</p>` : ''}${ADMIN() ? `<p class="note"><a href="#edit-${p.id}">이 문제 고치기</a></p>${ONLINE ? `<div class="row" style="align-items:center;margin-top:6px"><label class="small muted" for="lvsel">난이도 바꾸기</label><select id="lvsel">${M.LEVELS.map((L, i) => `<option value="${i + 1}" ${p.lv === i + 1 ? 'selected' : ''}>${esc(L.name)}</option>`).join('')}</select><button class="btn sm" id="lvsave">저장</button></div>` : ''}` : ''}</div>
           <div class="panel" id="pboard"></div>
           <div class="panel"><div class="ph"><h2>난이도 기여</h2></div><div id="vote"></div></div>
           <div class="panel"><div class="ph"><h2>내 제출</h2></div><div id="mine"></div></div>
@@ -618,6 +618,36 @@
       };
       img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('그림을 읽지 못했습니다.')); };
       img.src = url;
+    });
+  }
+  document.addEventListener('click', async (e) => {
+    if (!e.target || e.target.id !== 'lvsave') return;
+    const m = location.hash.match(/#p-(\d+)/); if (!m) return;
+    const lv = +document.getElementById('lvsel').value;
+    try { await N.setLevel(+m[1], lv); toast('난이도를 바꿨습니다.'); await reload(); route(); } catch (er) { toast(er.message); }
+  });
+  /* 관리자: 새로 만든 문제 묶음(sync/pack.bin)을 서버에 반영 */
+  function viewSync() {
+    if (!ONLINE || !N.isAdmin()) { view.innerHTML = '<div class="panel empty">관리자만 쓸 수 있습니다.</div>'; return; }
+    let key = ''; try { key = localStorage.getItem('moj-sync-key') || ''; } catch (e) {}
+    view.innerHTML = `<section class="panel ed"><div class="ph"><h2>문제 묶음 반영</h2></div>
+      <p class="small muted">새로 만든 문제와 정답을 서버에 올립니다. 열쇠는 한 번 넣으면 이 브라우저에 기억됩니다.</p>
+      <label class="f">열쇠<input type="text" id="sk" value="${esc(key)}" placeholder="32자리 열쇠"></label>
+      <div class="row"><button class="btn pri" id="sgo">반영하기</button></div><pre id="slog" class="small" style="white-space:pre-wrap"></pre></section>`;
+    const log = (t) => { document.getElementById('slog').textContent += t + '\n'; };
+    document.getElementById('sgo').addEventListener('click', async () => {
+      const k = document.getElementById('sk').value.trim();
+      try { localStorage.setItem('moj-sync-key', k); } catch (e) {}
+      try {
+        log('묶음을 받는 중…');
+        const buf = new Uint8Array(await (await fetch('sync/pack.bin?t=' + Date.now(), { cache: 'no-store' })).arrayBuffer());
+        const ck = await crypto.subtle.importKey('raw', new Uint8Array(k.match(/../g).map((h) => parseInt(h, 16))), 'AES-GCM', false, ['decrypt']);
+        const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.slice(0, 12) }, ck, buf.slice(12));
+        const pack = JSON.parse(await new Response(new Blob([pt]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
+        log(`문제 ${pack.problems.length}개, 문제집 ${pack.books.length}개`);
+        await N.applyPack(pack, log);
+        log('끝났습니다.'); await reload();
+      } catch (e) { log('실패: ' + (e.message || e)); }
     });
   }
   function viewProfile(other) {

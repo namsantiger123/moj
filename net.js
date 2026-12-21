@@ -148,6 +148,23 @@ window.MOJNet = (() => {
     if (!isNew) throw new Error('이미 있는 문제는 관리자만 고칠 수 있습니다.');
     return must(sb.rpc('propose_problem', { d: pub, s, sol }), '문제를 내지 못했습니다.');
   };
+  N.setLevel = async (id, lv) => {
+    const rows = await must(sb.from('problems').select('data').eq('id', id), '문제를 불러오지 못했습니다.');
+    if (!rows.length) throw new Error('문제가 없습니다.');
+    const data = Object.assign({}, rows[0].data, { lv });
+    await must(sb.from('problems').update({ data, updated_at: new Date().toISOString() }).eq('id', id), '난이도를 바꾸지 못했습니다.');
+  };
+  N.applyPack = async (pack, log) => {
+    const chunk = (a, k) => { const r = []; for (let i = 0; i < a.length; i += k) r.push(a.slice(i, i + k)); return r; };
+    for (const c of chunk(pack.problems.map((p) => Object.assign({}, p, { updated_at: new Date().toISOString() })), 100)) { await must(sb.from('problems').upsert(c), '문제를 올리지 못했습니다.'); log('문제 ' + c[c.length - 1].id + '번까지'); }
+    for (const c of chunk(pack.secrets, 100)) await must(sb.from('problem_secrets').upsert(c), '정답을 올리지 못했습니다.');
+    log('정답 저장');
+    if (pack.deleteProblems && pack.deleteProblems.length) await must(sb.from('problems').delete().in('id', pack.deleteProblems), '문제를 지우지 못했습니다.');
+    const keep = pack.books.map((b) => b.id);
+    await must(sb.from('books').delete().not('id', 'in', '(' + keep.join(',') + ')'), '문제집을 정리하지 못했습니다.');
+    await must(sb.from('books').upsert(pack.books), '문제집을 올리지 못했습니다.');
+    log('문제집 저장');
+  };
   N.deleteProblem = async (id) => must(sb.from('problems').delete().eq('id', id), '문제를 지우지 못했습니다.');
   N.review = async (pid, approve, lv, why) => must(sb.rpc('review_problem', { pid, approve, lv: lv || 0, why: why || '' }), '처리하지 못했습니다.');
   N.saveBook = async (b) => must(sb.from('books').upsert({ id: b.id, title: b.title, descr: b.desc || '', pids: b.pids }), '문제집을 저장하지 못했습니다.');
