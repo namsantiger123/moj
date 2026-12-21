@@ -105,3 +105,5 @@ table.sb td.fz{background:light-dark(#EEF0F6,#22252E);color:var(--mute)}
 .cq.wait .stmt{opacity:.9}
 .cans{margin-top:6px;padding:8px 10px;border-left:3px solid var(--ac);background:var(--soft);border-radius:0 8px 8px 0}
 .cst.cancel{background:light-dark(#FBE7E7,#3A1C1C);color:light-dark(#A02020,#F59090)}
+.rub{margin-top:10px}.rub summary{cursor:pointer;font-size:14px;color:var(--mute)}
+.rubt{margin:8px 0}.rubt th{text-align:left;font-weight:600;padding:4px 10px 4px 0;white-space:nowrap;font-size:14px}.rubt td{padding:4px 0;font-size:14px}.rubt select{max-width:100%}

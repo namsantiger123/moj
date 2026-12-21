@@ -423,12 +423,13 @@
         </article>
         <aside class="side">
           <div class="panel"><dl class="kv"><dt>티어</dt><dd>${esc(L.label)}</dd><dt>경험치</dt><dd>${L.xp} XP</dd><dt>답 유형</dt><dd>${esc(J.TYPES[p.type] ? J.TYPES[p.type].name : '값')}</dd><dt>정답 비율</dt><dd>${rateOf(p.id)}</dd></dl>
-            ${p.status && p.status !== 'approved' ? `<p class="note"><b>${p.status === 'pending' ? '승인 대기 중' : '반려됨'}</b>${p.note ? ' · ' + esc(p.note) : ''}</p>` : ''}${ADMIN() ? `<p class="note"><a href="#edit-${p.id}">이 문제 고치기</a></p>${ONLINE ? `<div class="row" style="align-items:center;margin-top:6px"><label class="small muted" for="lvsel">난이도 바꾸기</label><select id="lvsel">${M.LEVELS.map((L, i) => `<option value="${i + 1}" ${p.lv === i + 1 ? 'selected' : ''}>${esc(L.name)}</option>`).join('')}</select><button class="btn sm" id="lvsave">저장</button></div>` : ''}` : ''}</div>
+            ${p.status && p.status !== 'approved' ? `<p class="note"><b>${p.status === 'pending' ? '승인 대기 중' : '반려됨'}</b>${p.note ? ' · ' + esc(p.note) : ''}</p>` : ''}${ADMIN() ? `<p class="note"><a href="#edit-${p.id}">이 문제 고치기</a></p>${ONLINE ? `<div class="row" style="align-items:center;margin-top:6px"><label class="small muted" for="lvsel">난이도 바꾸기</label><select id="lvsel">${M.LEVELS.map((L, i) => `<option value="${i + 1}" ${p.lv === i + 1 ? 'selected' : ''}>${esc(L.name)}</option>`).join('')}</select><button class="btn sm" id="lvsave">저장</button></div>` : ''}` : ''}${rubricHtml(p)}</div>
           <div class="panel" id="pboard"></div>
           <div class="panel"><div class="ph"><h2>난이도 기여</h2></div><div id="vote"></div></div>
           <div class="panel"><div class="ph"><h2>내 제출</h2></div><div id="mine"></div></div>
         </aside>
       </div>`;
+    bindRubric(p);
     const slots = document.getElementById('slots');
     const fields = parts.map((part, i) => {
       const wrap = document.createElement('div');
@@ -618,6 +619,37 @@
       };
       img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('그림을 읽지 못했습니다.')); };
       img.src = url;
+    });
+  }
+
+  /* 난이도 채점표 (bank/rubric.py와 같은 기준) */
+  const RUBRIC = [
+    ['개념 범위', ['중학·기본 정의', '공통수학 표준', '대수·미적분Ⅰ', '미적분Ⅱ·확통·기하', '대학 과정']],
+    ['풀이 단계', ['한 단계', '두 단계', '세 단계', '네 단계', '다섯~여섯 단계', '일곱 단계 이상']],
+    ['발상', ['공식 바로 적용', '(0과 2 사이)', '교과서 표준 유형', '(2와 4 사이)', '유형 결합·조건 재해석', '(4와 6 사이)', '비표준 아이디어 하나', '(6과 8 사이)', '비표준 아이디어 둘 이상·대회급']],
+    ['경우·조건 처리', ['없음', '두 경우 또는 조건 하나', '세~네 경우', '경우가 많고 정리 필요', '경우를 체계적으로 세야 함']],
+    ['계산량', ['짧음', '보통', '김', '매우 김']],
+    ['함정', ['없음', '놓치기 쉬운 조건 하나', '여러 개']],
+  ];
+  const RMAX = RUBRIC.reduce((s, r) => s + r[1].length - 1, 0);
+  const rubricLv = (sc) => Math.max(1, Math.min(30, Math.round(sc.reduce((a, b) => a + b, 0) * 30 / RMAX)));
+  function rubricHtml(p) {
+    const sc = p.rubric, admin = ADMIN() && ONLINE;
+    if (!sc && !admin) return '';
+    const cur = sc || RUBRIC.map(() => 0);
+    return `<details class="rub"><summary>난이도 채점표${sc ? ` · ${sc.reduce((a, b) => a + b, 0)}점 / ${RMAX}점` : ' · 아직 채점 안 됨'}</summary>
+      <table class="rubt"><tbody>${RUBRIC.map(([name, lv], i) => `<tr><th>${name}</th><td>${admin ? `<select data-ri="${i}">${lv.map((t, k) => `<option value="${k}" ${cur[i] === k ? 'selected' : ''}>${k}점 · ${esc(t)}</option>`).join('')}</select>` : `<b>${cur[i]}</b> / ${lv.length - 1} · <span class="muted">${esc(lv[cur[i]])}</span>`}</td></tr>`).join('')}</tbody></table>
+      <p class="small muted">합계 × 30 ÷ ${RMAX}을 반올림한 값이 레벨입니다. (레벨 1~5 피타고라스, 6~10 뉴턴, 11~15 데카르트, 16~20 오일러, 21~25 가우스, 26~30 리만)</p>
+      ${admin ? `<div class="row"><span class="small" id="rprev"></span><button class="btn sm pri" id="rsave">이 점수로 저장</button></div>` : ''}</details>`;
+  }
+  function bindRubric(p) {
+    const sels = [...document.querySelectorAll('[data-ri]')]; if (!sels.length) return;
+    const read = () => sels.map((x) => +x.value);
+    const show = () => { const sc = read(), lv = rubricLv(sc); document.getElementById('rprev').textContent = `합계 ${sc.reduce((a, b) => a + b, 0)}점 → ${M.LEVELS[lv - 1].name}`; };
+    sels.forEach((x) => x.addEventListener('change', show)); show();
+    document.getElementById('rsave').addEventListener('click', async () => {
+      const sc = read();
+      try { await N.setLevel(p.id, rubricLv(sc), sc); toast('난이도를 채점표대로 바꿨습니다.'); await reload(); route(); } catch (er) { toast(er.message); }
     });
   }
   document.addEventListener('click', async (e) => {

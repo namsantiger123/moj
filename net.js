@@ -189,10 +189,10 @@ window.MOJNet = (() => {
     if (!isNew) throw new Error('이미 있는 문제는 관리자만 고칠 수 있습니다.');
     return must(sb.rpc('propose_problem', { d: pub, s, sol }), '문제를 내지 못했습니다.');
   };
-  N.setLevel = async (id, lv) => {
+  N.setLevel = async (id, lv, rubric) => {
     const rows = await must(sb.from('problems').select('data').eq('id', id), '문제를 불러오지 못했습니다.');
     if (!rows.length) throw new Error('문제가 없습니다.');
-    const data = Object.assign({}, rows[0].data, { lv });
+    const data = Object.assign({}, rows[0].data, { lv }, rubric ? { rubric } : {});
     await must(sb.from('problems').update({ data, updated_at: new Date().toISOString() }).eq('id', id), '난이도를 바꾸지 못했습니다.');
   };
   N.applyPack = async (pack, log) => {
