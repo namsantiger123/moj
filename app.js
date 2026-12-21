@@ -288,7 +288,7 @@
     };
     return `<div class="scroll"><table class="ptable"><thead><tr>${th('id', '번호')}${th('lv', '티어')}${th('title', '제목')}${th('subject', '과목')}${th('rate', '정답 비율')}</tr></thead><tbody>${list.map((p) => {
       const st = stateOf(p.id);
-      return `<tr><td class="n">${p.id}</td><td>${badge(p.lv)}</td><td class="tt"><a href="#p-${p.id}">${esc(p.title)}</a>${st ? ` <span class="st ${st}">${st === 'AC' ? '✓' : '✗'}</span>` : ''}</td><td class="muted sj">${esc(p.subject || '')}</td><td class="muted rt">${rateOf(p.id)}</td></tr>`;
+      return `<tr><td class="n">${p.id}</td><td>${badge(p.lv)}</td><td class="tt"><a href="#p-${p.id}">${inline(p.title)}</a>${st ? ` <span class="st ${st}">${st === 'AC' ? '✓' : '✗'}</span>` : ''}</td><td class="muted sj">${esc(p.subject || '')}</td><td class="muted rt">${rateOf(p.id)}</td></tr>`;
     }).join('')}</tbody></table></div>`;
   }
 
@@ -332,7 +332,7 @@
       <section class="cols">
         <div class="grid">
           <div class="panel"><div class="ph"><h2>추천 문제</h2><span class="small muted">약한 단원에서 내 티어 근처로 골랐습니다</span></div>
-            ${recs.length ? `<div class="scroll"><table class="stack"><tbody>${recs.map(({ p, why }) => `<tr><td class="n">${p.id}</td><td>${badge(p.lv)}</td><td><a href="#p-${p.id}">${esc(p.title)}</a></td><td class="muted small">${esc(why)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">추천할 문제가 없습니다. 모두 풀었거나 문제가 아직 적습니다.</div>'}
+            ${recs.length ? `<div class="scroll"><table class="stack"><tbody>${recs.map(({ p, why }) => `<tr><td class="n">${p.id}</td><td>${badge(p.lv)}</td><td><a href="#p-${p.id}">${inline(p.title)}</a></td><td class="muted small">${esc(why)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">추천할 문제가 없습니다. 모두 풀었거나 문제가 아직 적습니다.</div>'}
           </div>
           <div class="panel"><div class="ph"><h2>새로 올라온 문제</h2><a href="#problems">모두 보기 (${db.problems.length})</a></div>${problemRows(recent)}</div>
         </div>
@@ -410,7 +410,7 @@
         <article class="panel">
           ${window.MOJExt ? MOJExt.banner(p) : ''}
           <div class="phead"><span class="id">${p.id}번</span>${badge(p.lv)}</div>
-          <h1 class="ptitle">${esc(window.MOJExt && MOJExt.title ? MOJExt.title(p) : p.title)}</h1>
+          <h1 class="ptitle">${inline(window.MOJExt && MOJExt.title ? MOJExt.title(p) : p.title)}</h1>
           <div class="meta">${p.subject ? `<span class="chip">${esc(p.subject)}</span>` : ''}${(p.units || []).map((u) => `<span class="chip">${esc(u)}</span>`).join('')}</div>
           <div class="stmt">${renderStmt(p.statement)}</div>
           <section class="ans" aria-label="답 입력">
@@ -545,13 +545,13 @@
       view.innerHTML = '<h1 class="pt">채점 현황</h1><p class="sub">모든 회원의 최근 제출입니다. 답 내용은 본인만 볼 수 있습니다.</p><div class="panel" id="stbox"><p class="muted">불러오는 중…</p></div>';
       N.status(150).then((rows) => {
         const box = document.getElementById('stbox'); if (!box) return;
-        box.innerHTML = rows.length ? `<div class="scroll"><table class="stack"><thead><tr><th>제출</th><th>아이디</th><th>문제</th><th>결과</th><th>시각</th></tr></thead><tbody>${rows.map((s) => { const p = byId(s.pid); return `<tr><td class="n">${s.id}</td><td><a href="#u/${encodeURIComponent(s.handle)}">${esc(s.handle)}</a></td><td>${p ? `<a href="#p-${p.id}">${p.id} ${esc(p.title)}</a>` : s.pid}</td><td><span class="st ${esc(s.verdict)}">${VERDICT[s.verdict] || esc(s.verdict)}</span></td><td class="muted small">${fmtTime(Date.parse(s.created_at))}</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="empty">아직 제출이 없습니다.</div>';
+        box.innerHTML = rows.length ? `<div class="scroll"><table class="stack"><thead><tr><th>제출</th><th>아이디</th><th>문제</th><th>결과</th><th>시각</th></tr></thead><tbody>${rows.map((s) => { const p = byId(s.pid); return `<tr><td class="n">${s.id}</td><td><a href="#u/${encodeURIComponent(s.handle)}">${esc(s.handle)}</a></td><td>${p ? `<a href="#p-${p.id}">${p.id} ${inline(p.title)}</a>` : s.pid}</td><td><span class="st ${esc(s.verdict)}">${VERDICT[s.verdict] || esc(s.verdict)}</span></td><td class="muted small">${fmtTime(Date.parse(s.created_at))}</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="empty">아직 제출이 없습니다.</div>';
       }).catch((e) => { const box = document.getElementById('stbox'); if (box) box.innerHTML = `<p class="muted">${esc(e.message)}</p>`; });
       return;
     }
     const list = db.subs.slice().reverse().slice(0, 200);
     view.innerHTML = `<h1 class="pt">채점 현황</h1><p class="sub">최근 제출 ${list.length}개</p>
-      <div class="panel">${list.length ? `<div class="scroll"><table class="stack"><thead><tr><th>제출</th><th>문제</th><th>결과</th><th>답</th><th>시각</th></tr></thead><tbody>${list.map((s) => { const p = byId(s.pid); return `<tr><td class="n">${s.id}</td><td>${p ? `<a href="#p-${p.id}">${p.id} ${esc(p.title)}</a>` : s.pid}</td><td><span class="st ${s.v}">${VERDICT[s.v]}</span></td><td>${ansHtml(s.ans)}</td><td class="muted small">${fmtTime(s.at)}</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="empty">아직 제출이 없습니다.</div>'}</div>`;
+      <div class="panel">${list.length ? `<div class="scroll"><table class="stack"><thead><tr><th>제출</th><th>문제</th><th>결과</th><th>답</th><th>시각</th></tr></thead><tbody>${list.map((s) => { const p = byId(s.pid); return `<tr><td class="n">${s.id}</td><td>${p ? `<a href="#p-${p.id}">${p.id} ${inline(p.title)}</a>` : s.pid}</td><td><span class="st ${s.v}">${VERDICT[s.v]}</span></td><td>${ansHtml(s.ans)}</td><td class="muted small">${fmtTime(s.at)}</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="empty">아직 제출이 없습니다.</div>'}</div>`;
   }
 
   function viewWrong() {
@@ -562,7 +562,7 @@
     const row = (p) => {
       const wrong = subsOf(p.id).filter((s) => s.v !== 'AC');
       const last = wrong[wrong.length - 1];
-      return `<tr><td class="n">${p.id}</td><td>${badge(p.lv)}</td><td><a href="#p-${p.id}">${esc(p.title)}</a></td><td>${wrong.length}번</td><td>${last ? ansHtml(last.ans) : ''}</td></tr>`;
+      return `<tr><td class="n">${p.id}</td><td>${badge(p.lv)}</td><td><a href="#p-${p.id}">${inline(p.title)}</a></td><td>${wrong.length}번</td><td>${last ? ansHtml(last.ans) : ''}</td></tr>`;
     };
     const table = (rows) => `<div class="scroll"><table class="stack"><thead><tr><th>번호</th><th>티어</th><th>제목</th><th>틀린 횟수</th><th>마지막 오답</th></tr></thead><tbody>${rows}</tbody></table></div>`;
     view.innerHTML = `<h1 class="pt">오답 노트</h1><p class="sub">틀린 적이 있는 문제를 모았습니다.</p>
@@ -721,7 +721,7 @@
             ${units.length ? `<div class="scroll"><table class="stack"><thead><tr><th>단원</th><th>과목</th><th>푼 문제</th><th>최고 티어</th><th>점수</th></tr></thead><tbody>${units.map((u) => `<tr><td>${esc(u.unit)}</td><td class="muted">${esc(u.subject)}</td><td>${u.solved} / ${u.total}</td><td>${u.best ? badge(u.best) : '<span class="muted">–</span>'}</td><td>${u.score}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">아직 기록이 없습니다.</div>'}
           </div>
           <div class="panel"><div class="ph"><h2>최근에 푼 문제</h2></div>
-            ${recent.length ? `<div class="scroll"><table class="stack"><tbody>${recent.map(({ p, at }) => `<tr><td class="n">${p.id}</td><td>${badge(p.lv)}</td><td><a href="#p-${p.id}">${esc(p.title)}</a></td><td class="muted small">${fmtTime(at)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">아직 푼 문제가 없습니다.</div>'}
+            ${recent.length ? `<div class="scroll"><table class="stack"><tbody>${recent.map(({ p, at }) => `<tr><td class="n">${p.id}</td><td>${badge(p.lv)}</td><td><a href="#p-${p.id}">${inline(p.title)}</a></td><td class="muted small">${fmtTime(at)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">아직 푼 문제가 없습니다.</div>'}
           </div>
         </div>
         <div class="side">
@@ -1141,7 +1141,7 @@
         <label class="f">새 비밀번호<input type="password" id="np1" autocomplete="new-password" minlength="6"></label>
         <label class="f">새 비밀번호 확인<input type="password" id="np2" autocomplete="new-password" minlength="6"></label>
         <div class="row"><button class="btn" id="npgo">바꾸기</button><span class="small" id="npmsg"></span></div></section>
-      ${(db.hidden || []).some((p) => p.author === N.user.id) ? `<section class="panel"><div class="ph"><h2>내가 낸 문제</h2></div><table><tbody>${db.hidden.filter((p) => p.author === N.user.id).map((p) => `<tr><td class="n">${p.id}</td><td><a href="#p-${p.id}">${esc(p.title)}</a></td><td class="small">${p.status === 'pending' ? '승인 대기' : '반려'}${p.note ? ' · ' + esc(p.note) : ''}</td></tr>`).join('')}</tbody></table></section>` : ''}
+      ${(db.hidden || []).some((p) => p.author === N.user.id) ? `<section class="panel"><div class="ph"><h2>내가 낸 문제</h2></div><table><tbody>${db.hidden.filter((p) => p.author === N.user.id).map((p) => `<tr><td class="n">${p.id}</td><td><a href="#p-${p.id}">${inline(p.title)}</a></td><td class="small">${p.status === 'pending' ? '승인 대기' : '반려'}${p.note ? ' · ' + esc(p.note) : ''}</td></tr>`).join('')}</tbody></table></section>` : ''}
     </div>`;
     document.getElementById('aout').addEventListener('click', async () => { await N.signOut(); await reload(); location.hash = '#home'; });
     document.getElementById('npgo').addEventListener('click', async () => {
@@ -1159,7 +1159,7 @@
     const lvOpts = (sel) => M.LEVELS.map((L) => `<option value="${L.lv}" ${L.lv === sel ? 'selected' : ''}>${esc(L.label)}</option>`).join('');
     view.innerHTML = `<h1 class="pt">관리</h1><p class="sub">회원이 낸 문제를 확인하고 공개합니다. 문제를 눌러 직접 풀어 보거나 고친 뒤 승인할 수 있습니다.</p>
       <section class="panel" style="margin-bottom:20px"><div class="ph"><h2>승인 대기 ${pend.length}</h2></div>
-        ${pend.length ? `<div class="scroll"><table class="stack"><thead><tr><th>번호</th><th>제목</th><th>과목</th><th>난이도</th><th>처리</th></tr></thead><tbody>${pend.map((p) => `<tr><td class="n">${p.id}</td><td><a href="#p-${p.id}">${esc(p.title)}</a></td><td class="small">${esc(p.subject || '')}</td><td><select data-lv="${p.id}" aria-label="공개 난이도">${lvOpts(p.lv)}</select></td><td><div class="row"><button class="btn sm pri" data-ok="${p.id}">승인</button><button class="btn sm del" data-no="${p.id}">반려</button></div></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">대기 중인 문제가 없습니다.</div>'}
+        ${pend.length ? `<div class="scroll"><table class="stack"><thead><tr><th>번호</th><th>제목</th><th>과목</th><th>난이도</th><th>처리</th></tr></thead><tbody>${pend.map((p) => `<tr><td class="n">${p.id}</td><td><a href="#p-${p.id}">${inline(p.title)}</a></td><td class="small">${esc(p.subject || '')}</td><td><select data-lv="${p.id}" aria-label="공개 난이도">${lvOpts(p.lv)}</select></td><td><div class="row"><button class="btn sm pri" data-ok="${p.id}">승인</button><button class="btn sm del" data-no="${p.id}">반려</button></div></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">대기 중인 문제가 없습니다.</div>'}
       </section>
       ${N.isSuper() ? `<section class="panel ed"><div class="ph"><h2>관리자 지정</h2><span class="small muted">최고 관리자만 할 수 있습니다</span></div><div id="admlist" class="small muted">불러오는 중…</div>
         <div class="row"><input type="text" id="admh" placeholder="아이디" style="max-width:220px" aria-label="아이디"><button class="btn sm" id="admadd">관리자로</button><button class="btn sm" id="admrm">관리자 해제</button></div></section>` : ''}`;
@@ -1204,7 +1204,7 @@
 
   /* 예시 문제의 채점 옵션 자리 맞추기 */
   db.problems.forEach((p) => { if (p.opt) { p[p.type] = Object.assign({}, p.opt); if (p.type === 'form') p.expr = Object.assign({}, p.opt); } });
-  const API = { db: () => db, save, byId, toast, route, renderStmt, fmtTime, badge, armDelete: armDelete2, upsertLive, solvedSet, M, view, net: N, online: ONLINE, reload };
+  const API = { inline, db: () => db, save, byId, toast, route, renderStmt, fmtTime, badge, armDelete: armDelete2, upsertLive, solvedSet, M, view, net: N, online: ONLINE, reload };
   if (ONLINE) {
     view.innerHTML = '<div class="panel empty">서버에서 문제를 불러오는 중…</div>';
     (async () => {
