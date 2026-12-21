@@ -316,7 +316,7 @@
         <div class="today">
           ${today ? `<span class="k">오늘 풀어 볼 문제 · ${today.id}번</span>
           <div class="row">${badge(today.lv)}<span class="small" style="opacity:.8">${esc(today.subject || '')}</span></div>
-          <h2>${esc(today.title)}</h2>
+          <h2>${inline(today.title)}</h2>
           <div class="stmt">${renderStmt(today.statement)}</div>
           <a class="btn pri" href="#p-${today.id}">풀러 가기</a>` : `<span class="k">오늘 풀어 볼 문제</span><h2>아직 문제가 없습니다</h2><a class="btn pri" href="#new">문제 만들기</a>`}
         </div>
