@@ -1,10 +1,10 @@
-/* MOJ 공유 기능: 공지, 게시판, 대회, 타임어택, 실시간 문제 추가.
+/* MOJ 공유 기능: 공지, 게시판, 대회, 실시간 문제 추가.
    공유 저장소(db)에 연결되면 여러 사람이 같은 글과 대회를 보고, 연결되지 않으면 이 기기에만 저장한다. */
 window.MOJExt = (() => {
   let A = null; /* app.js가 넘겨주는 도구 */
   const views = {};
   const LKEY = 'moj-social-v1';
-  const COLS = ['notices', 'posts', 'replies', 'contests', 'cres', 'live'];
+  const COLS = ['notices', 'posts', 'replies', 'contests', 'cres', 'live', 'cqa'];
   const C = { mode: 'local', db: null, uid: 'local', admin: true, canWrite: true, data: {}, loaded: false };
   COLS.forEach((c) => (C.data[c] = []));
 
@@ -47,6 +47,7 @@ window.MOJExt = (() => {
   const SCOLS = ['notices', 'posts', 'replies', 'contests'];
   async function refresh(col) {
     try { C.data[col] = await A.net.rows(col); } catch (e) { /* 다음에 다시 */ }
+    if (col === 'contests') await loadPids();
     changed(col);
   }
   /* 실시간 연결이 끊겨도 화면에 들어올 때마다 새로 받는다 */
@@ -226,98 +227,252 @@ window.MOJExt = (() => {
   }
 
   /* ── 대회 ── */
-  const cstate = (c, now = Date.now()) => (now < c.start ? 'soon' : now < c.end ? 'run' : 'done');
-  const CS = { soon: '예정', run: '진행 중', done: '종료' };
+  const cstate = (c, now = Date.now()) => (c.cancel ? 'cancel' : now < c.start ? 'soon' : now < c.end ? 'run' : 'done');
+  const CS = { soon: '예정', run: '진행 중', done: '종료', cancel: '취소됨' };
   const LET = (i) => String.fromCharCode(65 + i);
+  const strip = (t) => String(t || '').replace(/^\s*\[[^\]]*\]\s*/, '');
   const dur = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return (h ? h + ':' : '') + String(m).padStart(2, '0') + ':' + String(x).padStart(2, '0'); };
   const toLocalInput = (t) => { const d = new Date(t - new Date(t).getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16); };
+  /* 서버에서는 문제 목록이 따로 있다 (시작 전에는 관리자만 받는다) */
+  let CP = {};
+  async function loadPids() { if (C.mode === 'server') { try { CP = await A.net.contestPids(); } catch (e) { /* 다음에 */ } } }
+  const pidsOf = (c) => (C.mode === 'server' ? CP[c.id] || c.pids : c.pids) || [];
+  const SC = (c) => Object.assign({ type: 'icpc', pen: 20, pts: [], freeze: 0 }, c.scoring || {});
+  const SCDESC = (c) => { const k = SC(c); return k.type === 'score'
+    ? `점수제: 맞힌 문제의 배점 합이 높은 순, 같으면 패널티(맞힌 시각(분) + 틀린 횟수 × ${k.pen}분)가 적은 순${k.freeze ? ` · 끝나기 ${k.freeze}분 전부터 순위표 동결` : ''}`
+    : `맞힌 수가 많은 순, 같으면 패널티(맞힌 시각(분) + 그 전에 틀린 횟수 × ${k.pen}분)가 적은 순${k.freeze ? ` · 끝나기 ${k.freeze}분 전부터 순위표 동결` : ''}`; };
+
+  function scoringForm(c) {
+    const k = SC(c || {});
+    return `<fieldset class="f" style="border:1px solid var(--line);border-radius:12px;padding:12px"><legend class="small">점수 산정</legend>
+      <div class="two"><label class="f">방식<select id="kt"><option value="icpc" ${k.type === 'icpc' ? 'selected' : ''}>맞힌 수 + 패널티 (ICPC식)</option><option value="score" ${k.type === 'score' ? 'selected' : ''}>문제별 배점 합 + 패널티</option></select></label>
+      <label class="f">틀릴 때마다 패널티 (분)<input type="number" id="kp" min="0" value="${k.pen}"></label></div>
+      <div class="two"><label class="f">배점 (점수제일 때, 쉼표로 A, B, C… 순서)<input type="text" id="kpts" value="${esc((k.pts || []).join(', '))}" placeholder="예: 100, 200, 300 (비우면 모두 100점)"></label>
+      <label class="f">순위표 동결 (끝나기 몇 분 전, 0이면 안 함)<input type="number" id="kf" min="0" value="${k.freeze}"></label></div></fieldset>`;
+  }
+  function readScoring() {
+    return { type: document.getElementById('kt').value, pen: Math.max(0, +document.getElementById('kp').value || 0),
+      pts: document.getElementById('kpts').value.split(/[,\s]+/).filter(Boolean).map(Number).filter((x) => x >= 0),
+      freeze: Math.max(0, +document.getElementById('kf').value || 0) };
+  }
+  function contestForm(c) {
+    const start = c ? c.start : Date.now() + 3600000, mins = c ? Math.round((c.end - c.start) / 60000) : 120;
+    return `<label class="f">대회 이름<input type="text" id="ct" maxlength="60" value="${esc(c ? c.title : '')}"></label><label class="f">설명<textarea id="cd" style="min-height:80px">${esc(c ? c.desc || '' : '')}</textarea></label>
+      <div class="two"><label class="f">시작<input type="datetime-local" id="cs" value="${toLocalInput(start)}"></label><label class="f">진행 시간 (분)<input type="number" id="cm" value="${mins}" min="1"></label></div>
+      <label class="f">문제 번호 (쉼표로 구분, 순서대로 A, B, C…)<input type="text" id="cp" value="${c ? pidsOf(c).join(', ') : ''}" placeholder="예: 2504, 6015, 2520"></label>
+      <label class="row small"><input type="checkbox" id="chide" ${!c || c.hide !== false ? 'checked' : ''}> 대회가 시작되기 전에는 문제를 관리자 말고는 아무도 못 보게 하기</label>
+      ${scoringForm(c)}`;
+  }
+  function readForm() {
+    const title = document.getElementById('ct').value.trim();
+    const start = new Date(document.getElementById('cs').value).getTime();
+    const mins = +document.getElementById('cm').value;
+    const raw = document.getElementById('cp').value.split(/[,\s]+/).filter(Boolean).map(Number);
+    const pids = raw.filter((v) => v && A.byId(v));
+    if (!title || !start || !(mins > 0) || !pids.length) { A.toast('이름, 시작 시각, 시간, 있는 문제 번호를 모두 넣어 주세요.'); return null; }
+    if (pids.length < raw.length) A.toast(`없는 문제 번호는 뺐습니다: ${raw.filter((v) => !pids.includes(v)).join(', ')}`);
+    return { title, desc: document.getElementById('cd').value.trim(), start, end: start + mins * 60000, pids, hide: document.getElementById('chide').checked, scoring: readScoring() };
+  }
+  /* 대회 저장: 서버에서는 문제 목록을 따로 두고 시작 전 비공개를 건다 */
+  async function saveContest(id, prev, f) {
+    const body = Object.assign({}, prev || {}, { title: f.title, desc: f.desc, start: f.start, end: f.end, hide: f.hide, scoring: f.scoring, n: f.pids.length, at: (prev && prev.at) || Date.now() });
+    delete body.id; delete body.uid;
+    if (C.mode === 'server') {
+      delete body.pids;
+      const old = prev ? pidsOf(prev) : [];
+      if (!(await put('contests', id, body))) return false;
+      try {
+        await A.net.setContestPids(id, f.pids, f.start);
+        const gone = old.filter((p) => !f.pids.includes(p));
+        await A.net.hideProblems(gone, null);
+        await A.net.hideProblems(f.pids, f.hide && !body.cancel && f.start > Date.now() ? f.start : null);
+      } catch (e) { A.toast(e.message); return false; }
+      CP[id] = f.pids; await A.reload(); return true;
+    }
+    body.pids = f.pids;
+    return put('contests', id, body);
+  }
+
   views.contests = () => {
     freshen('contests');
     const cs = C.data.contests.slice().sort((a, b) => b.start - a.start);
-    A.view.innerHTML = `<h1 class="pt">대회</h1><p class="sub">정해진 시간 안에 문제를 풀고 맞힌 수와 패널티로 순위를 겨룹니다. 패널티는 맞힌 시각(분)과 그 전에 틀린 횟수 × 20분의 합입니다.</p>${syncNote()}
-      ${C.admin ? `<details class="panel" style="margin-bottom:20px"><summary><b>대회 만들기</b></summary><div class="ed" style="margin-top:14px">
-        <label class="f">대회 이름<input type="text" id="ct" maxlength="60"></label><label class="f">설명<textarea id="cd" style="min-height:80px"></textarea></label>
-        <div class="two"><label class="f">시작<input type="datetime-local" id="cs" value="${toLocalInput(Date.now() + 3600000)}"></label><label class="f">진행 시간 (분)<input type="number" id="cm" value="120" min="5"></label></div>
-        <label class="f">문제 번호 (쉼표로 구분, 순서대로 A, B, C…)<input type="text" id="cp" placeholder="예: 2504, 6015, 2520"></label>
+    A.view.innerHTML = `<h1 class="pt">대회</h1><p class="sub">정해진 시간 안에 문제를 풀어 순위를 겨룹니다. 점수 매기는 방식은 대회마다 다르니 대회 화면에서 확인해 주세요.</p>${syncNote()}
+      ${C.admin ? `<details class="panel" style="margin-bottom:20px"><summary><b>대회 만들기</b></summary><div class="ed" style="margin-top:14px">${contestForm(null)}
         <div class="row"><button class="btn pri" id="cgo">대회 만들기</button></div></div></details>` : ''}
-      <div class="grid">${cs.length ? cs.map((c) => { const st = cstate(c); return `<a class="panel crow" href="#contest-${esc(c.id)}"><span class="cst ${st}">${CS[st]}</span><b>${esc(c.title)}</b><span class="small muted">${A.fmtTime(c.start)} · ${Math.round((c.end - c.start) / 60000)}분 · ${(c.pids || []).length}문제</span></a>`; }).join('') : '<div class="panel empty">열린 대회가 없습니다.</div>'}</div>`;
+      <div class="grid">${cs.length ? cs.map((c) => { const st = cstate(c); return `<a class="panel crow" href="#contest-${esc(c.id)}"><span class="cst ${st}">${CS[st]}</span><b>${esc(c.title)}</b><span class="small muted">${A.fmtTime(c.start)} · ${Math.round((c.end - c.start) / 60000)}분 · ${c.n || pidsOf(c).length}문제 · ${SC(c).type === 'score' ? '점수제' : '맞힌 수 + 패널티'}</span></a>`; }).join('') : '<div class="panel empty">열린 대회가 없습니다.</div>'}</div>`;
     const go = document.getElementById('cgo');
     if (go) go.addEventListener('click', async () => {
-      const title = document.getElementById('ct').value.trim();
-      const start = new Date(document.getElementById('cs').value).getTime();
-      const mins = +document.getElementById('cm').value;
-      const pids = document.getElementById('cp').value.split(/[,\s]+/).map((v) => +v).filter((v) => v && A.byId(v));
-      if (!title || !start || !(mins > 0) || !pids.length) { A.toast('이름, 시작 시각, 시간, 있는 문제 번호를 모두 넣어 주세요.'); return; }
+      const f = readForm(); if (!f) return;
       const id = newId();
-      if (await put('contests', id, { title, desc: document.getElementById('cd').value.trim(), start, end: start + mins * 60000, pids, at: Date.now() })) location.hash = '#contest-' + id;
+      if (await saveContest(id, null, f)) location.hash = '#contest-' + id;
     });
   };
-  function boardRows(c, rows) {
-    rows.sort((a, b) => b.solved - a.solved || a.pen - b.pen);
-    return rows.length ? `<div class="scroll"><table class="sb"><thead><tr><th>순위</th><th>이름</th><th>맞힘</th><th>패널티</th>${c.pids.map((_, i) => `<th>${LET(i)}</th>`).join('')}</tr></thead><tbody>${rows.map((r, i) => `<tr class="${r.me ? 'mine' : ''}"><td>${i + 1}</td><td>${esc(r.nick)}</td><td><b>${r.solved}</b></td><td>${r.pen}</td>${r.cells.map((x) => `<td class="${x.ac != null ? 'ok' : x.wa ? 'no' : ''}">${x.ac != null ? `+${x.wa || ''}<br><small>${Math.floor(x.ac / 60000)}</small>` : x.wa ? `-${x.wa}` : ''}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '<div class="empty">아직 제출이 없습니다.</div>';
-  }
-  function serverBoard(c) {
-    A.net.contestBoard(c.id).then((rs) => {
-      const by = {};
-      rs.forEach((r) => { (by[r.handle] = by[r.handle] || {})[r.pid] = { ac: r.ac_ms == null ? null : +r.ac_ms, wa: r.wa }; });
-      const rows = Object.entries(by).map(([h, e]) => {
-        let solved = 0, pen = 0;
-        const cells = c.pids.map((pid) => { const x = e[pid] || {}; if (x.ac != null) { solved++; pen += Math.floor(x.ac / 60000) + 20 * (x.wa || 0); } return x; });
-        return { nick: h, me: A.net.me && A.net.me.handle === h, solved, pen, cells };
+
+  /* 순위 계산 */
+  function rank(c, raw, admin) {
+    const k = SC(c), pids = pidsOf(c);
+    const len = c.end - c.start, cut = k.freeze && !admin && Date.now() < c.end ? len - k.freeze * 60000 : Infinity;
+    const rows = raw.map((r) => {
+      let solved = 0, pen = 0, score = 0;
+      const cells = pids.map((pid, i) => {
+        const x = Object.assign({}, r.e[pid] || {});
+        if (x.ac != null && x.ac >= cut) { x.frozen = true; x.ac = null; }
+        if (x.ac != null) { solved++; pen += Math.floor(x.ac / 60000) + k.pen * (x.wa || 0); score += k.pts[i] != null ? k.pts[i] : 100; }
+        return x;
       });
-      const el = document.getElementById('cboard'); if (el) el.innerHTML = boardRows(c, rows);
-    }).catch((e) => { const el = document.getElementById('cboard'); if (el) el.textContent = e.message; });
-    return '<div id="cboard"><p class="muted small">불러오는 중…</p></div>';
+      return { nick: r.nick, me: r.me, solved, pen, score, cells };
+    }).filter((r) => r.cells.some((x) => x.ac != null || x.wa || x.frozen));
+    const key = (r) => (k.type === 'score' ? [-r.score, r.pen] : [-r.solved, r.pen]);
+    rows.sort((a, b) => { const x = key(a), y = key(b); return x[0] - y[0] || x[1] - y[1]; });
+    rows.forEach((r, i) => { const p = rows[i - 1]; r.rank = p && key(p)[0] === key(r)[0] && key(p)[1] === key(r)[1] ? p.rank : i + 1; });
+    return { rows, frozen: cut !== Infinity && Date.now() >= c.start + cut, k };
+  }
+  function boardHtml(c, raw) {
+    const { rows, frozen, k } = rank(c, raw, C.admin), pids = pidsOf(c);
+    const head = `<tr><th>순위</th><th>이름</th>${k.type === 'score' ? '<th>점수</th>' : '<th>맞힘</th>'}<th>패널티</th>${pids.map((_, i) => `<th>${LET(i)}${k.type === 'score' ? `<br><small>${k.pts[i] != null ? k.pts[i] : 100}</small>` : ''}</th>`).join('')}</tr>`;
+    const cell = (x) => (x.ac != null ? `<td class="ok">+${x.wa || ''}<br><small>${Math.floor(x.ac / 60000)}</small></td>` : x.frozen ? `<td class="fz">?${x.wa ? `<br><small>-${x.wa}</small>` : ''}</td>` : x.wa ? `<td class="no">-${x.wa}</td>` : '<td></td>');
+    return (frozen ? '<p class="small muted">순위표가 동결되었습니다. 동결 뒤의 결과는 대회가 끝나면 공개됩니다.</p>' : '')
+      + (rows.length ? `<div class="scroll"><table class="sb"><thead>${head}</thead><tbody>${rows.map((r) => `<tr class="${r.me ? 'mine' : ''}"><td>${r.rank}</td><td>${esc(r.nick)}</td><td><b>${k.type === 'score' ? r.score : r.solved}</b></td><td>${r.pen}</td>${r.cells.map(cell).join('')}</tr>`).join('')}</tbody></table></div>` : '<div class="empty">아직 제출이 없습니다.</div>');
   }
   function board(c) {
-    if (C.mode === 'server') return serverBoard(c);
-    const rows = C.data.cres.map((r) => {
-      const e = (r.c || {})[c.id] || {};
-      let solved = 0, pen = 0;
-      const cells = c.pids.map((pid) => { const x = e[pid] || {}; if (x.ac != null) { solved++; pen += Math.floor(x.ac / 60000) + 20 * (x.wa || 0); } return x; });
-      return { nick: r.nick || '익명', me: r.id === C.uid, solved, pen, cells };
-    }).filter((r) => r.cells.some((x) => x.ac != null || x.wa));
-    rows.sort((a, b) => b.solved - a.solved || a.pen - b.pen);
-    return rows.length ? `<div class="scroll"><table class="sb"><thead><tr><th>순위</th><th>이름</th><th>맞힘</th><th>패널티</th>${c.pids.map((_, i) => `<th>${LET(i)}</th>`).join('')}</tr></thead><tbody>${rows.map((r, i) => `<tr class="${r.me ? 'mine' : ''}"><td>${i + 1}</td><td>${esc(r.nick)}</td><td><b>${r.solved}</b></td><td>${r.pen}</td>${r.cells.map((x) => `<td class="${x.ac != null ? 'ok' : x.wa ? 'no' : ''}">${x.ac != null ? `+${x.wa || ''}<br><small>${Math.floor(x.ac / 60000)}</small>` : x.wa ? `-${x.wa}` : ''}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '<div class="empty">아직 제출이 없습니다.</div>';
+    if (c.cancel) return '<div class="empty">취소된 대회라 순위를 매기지 않습니다.</div>';
+    if (C.mode === 'server') {
+      A.net.contestBoard(c.id).then((rs) => {
+        const by = {};
+        rs.forEach((r) => { (by[r.handle] = by[r.handle] || {})[r.pid] = { ac: r.ac_ms == null ? null : +r.ac_ms, wa: r.wa }; });
+        const raw = Object.entries(by).map(([h, e]) => ({ nick: h, me: A.net.me && A.net.me.handle === h, e }));
+        const el = document.getElementById('cboard'); if (el) el.innerHTML = boardHtml(c, raw);
+      }).catch((e) => { const el = document.getElementById('cboard'); if (el) el.textContent = e.message; });
+      return '<div id="cboard"><p class="muted small">불러오는 중…</p></div>';
+    }
+    return boardHtml(c, C.data.cres.map((r) => ({ nick: r.nick || '익명', me: r.id === C.uid, e: (r.c || {})[c.id] || {} })));
   }
-  let tick = 0;
+
+  /* 대회 공지와 질문 */
+  async function qaList(c) {
+    if (C.mode === 'server') { try { return await A.net.cqa(c.id); } catch (e) { return []; } }
+    return (C.data.cqa || []).filter((x) => x.cid === c.id && (C.admin || x.kind === 'n' || x.pub || x.uid === C.uid)).sort((a, b) => a.at - b.at);
+  }
+  async function qaPut(c, id, data, isNew) {
+    if (C.mode === 'server') { try { await A.net.cqaPut(c.id, id, data, isNew); return true; } catch (e) { A.toast(e.message); return false; } }
+    return put('cqa', id, Object.assign({ cid: c.id, uid: C.uid }, data));
+  }
+  async function qaDel(id) { if (C.mode === 'server') { try { await A.net.cqaDel(id); } catch (e) { A.toast(e.message); } } else await del('cqa', id); }
+  async function drawQA(c) {
+    const box = document.getElementById('cqa'); if (!box) return;
+    const all = await qaList(c), pids = pidsOf(c);
+    if (!document.body.contains(box)) return;
+    const ns = all.filter((x) => x.kind === 'n').sort((a, b) => b.at - a.at), qs = all.filter((x) => x.kind === 'q').sort((a, b) => b.at - a.at);
+    const pl = (pid) => (pid && pids.includes(+pid) ? `<b>${LET(pids.indexOf(+pid))}</b> · ` : '');
+    const st = cstate(c), canAsk = C.canWrite && !C.admin && (st === 'run' || st === 'soon');
+    const pOpts = `<option value="">전체</option>${pids.map((pid, i) => `<option value="${pid}">${LET(i)}번</option>`).join('')}`;
+    box.innerHTML = `<div class="ph"><h2>대회 공지 · 질문</h2></div>
+      ${C.admin ? `<div class="ed" style="margin-bottom:14px"><textarea id="qn" placeholder="참가자 모두에게 보일 공지 ($수식$ 사용 가능)" style="min-height:70px"></textarea><div class="row"><button class="btn pri sm" id="qngo">공지 올리기</button></div></div>` : ''}
+      ${ns.map((n) => `<div class="cnote"><p class="small muted" style="margin:0 0 4px"><b class="pin">공지</b> ${A.fmtTime(n.at)}${C.admin ? ` · <button class="linkbtn" data-qdel="${esc(n.id)}">지우기</button>` : ''}</p><div class="stmt">${A.renderStmt(n.body)}</div></div>`).join('')}
+      ${canAsk ? `<div class="ed" style="margin:14px 0"><div class="row"><label class="small">문제 <select id="qp">${pOpts}</select></label></div><textarea id="qq" placeholder="관리자에게 질문하기 (답변은 나와 관리자만 보며, 관리자가 모두에게 공개할 수 있습니다)" style="min-height:70px"></textarea><div class="row"><button class="btn sm" id="qgo">질문 보내기</button></div></div>` : ''}
+      ${qs.length ? qs.map((q) => `<div class="cq${q.ans ? '' : ' wait'}"><p class="small muted" style="margin:0 0 4px">${pl(q.pid)}${C.admin ? `<b>${esc(q.nick || '')}</b> · ` : ''}${A.fmtTime(q.at)}${q.pub ? ' · 모두에게 공개' : ''}${q.ans ? '' : ' · 답변 대기'}${(C.admin || (q.uid === C.uid && !q.ans)) ? ` · <button class="linkbtn" data-qdel="${esc(q.id)}">지우기</button>` : ''}</p>
+        <div class="stmt">${A.renderStmt(q.body)}</div>
+        ${q.ans ? `<div class="cans"><b class="small">답변</b><div class="stmt">${A.renderStmt(q.ans)}</div></div>` : ''}
+        ${C.admin ? `<div class="ed" style="margin-top:8px"><textarea data-qa="${esc(q.id)}" placeholder="답변" style="min-height:56px">${esc(q.ans || '')}</textarea><div class="row"><label class="row small"><input type="checkbox" data-qpub="${esc(q.id)}" ${q.pub ? 'checked' : ''}> 모두에게 공개</label><button class="btn sm pri" data-qans="${esc(q.id)}">답변 저장</button></div></div>` : ''}</div>`).join('') : `<p class="small muted">${C.admin ? '아직 들어온 질문이 없습니다.' : '공개된 질문이 없습니다.'}</p>`}`;
+    const qn = document.getElementById('qngo');
+    if (qn) qn.addEventListener('click', async () => { const body = document.getElementById('qn').value.trim(); if (!body) return; if (await qaPut(c, newId(), { kind: 'n', body, at: Date.now() }, true)) { A.toast('대회 공지를 올렸습니다.'); drawQA(c); } });
+    const qg = document.getElementById('qgo');
+    if (qg) qg.addEventListener('click', async () => { const body = document.getElementById('qq').value.trim(); if (!body) return; const pid = +document.getElementById('qp').value || null; if (await qaPut(c, newId(), { kind: 'q', body, pid, nick: nick(), at: Date.now() }, true)) { A.toast('질문을 보냈습니다.'); drawQA(c); } });
+    box.querySelectorAll('[data-qans]').forEach((b) => b.addEventListener('click', async () => {
+      const q = qs.find((x) => x.id === b.dataset.qans); if (!q) return;
+      const ans = box.querySelector(`[data-qa="${q.id}"]`).value.trim();
+      const data = { kind: 'q', body: q.body, pid: q.pid || null, nick: q.nick || '', at: q.at, pub: box.querySelector(`[data-qpub="${q.id}"]`).checked };
+      if (ans) data.ans = ans;
+      if (await qaPut(c, q.id, data, false)) { A.toast('답변을 저장했습니다.'); drawQA(c); }
+    }));
+    box.querySelectorAll('[data-qdel]').forEach((b) => A.armDelete(b, async () => { await qaDel(b.dataset.qdel); drawQA(c); }));
+  }
+
+  /* 관리자 권한 */
+  function adminPanel(c) {
+    if (!C.admin) return '';
+    const st = cstate(c);
+    return `<section class="panel" style="margin-top:20px"><div class="ph"><h2>관리자</h2></div>
+      <div class="row">${st === 'soon' ? '<button class="btn sm pri" data-ca="startnow">지금 시작</button>' : ''}
+      ${st === 'run' ? '<button class="btn sm" data-ca="ext10">10분 연장</button><button class="btn sm" data-ca="endnow">지금 끝내기</button>' : ''}
+      ${st === 'done' ? '<button class="btn sm" data-ca="reopen">30분 다시 열기</button>' : ''}
+      ${c.cancel ? '<button class="btn sm" data-ca="uncancel">취소 철회</button>' : '<button class="btn sm del" data-ca="cancel">대회 취소</button>'}
+      <button class="btn sm del" data-ca="delete">대회 삭제</button></div>
+      <details style="margin-top:14px"><summary>대회 정보·문제·점수 방식 고치기</summary><div class="ed" style="margin-top:12px">${contestForm(c)}<div class="row"><button class="btn pri sm" id="cedit">저장</button></div></div></details></section>`;
+  }
+  function bindAdmin(c) {
+    if (!C.admin) return;
+    const save = async (patch, msg) => {
+      const f = Object.assign({ title: c.title, desc: c.desc || '', start: c.start, end: c.end, pids: pidsOf(c), hide: c.hide !== false, scoring: SC(c) }, patch.f || {});
+      const prev = Object.assign({}, c, patch.c || {});
+      if (await saveContest(c.id, prev, f)) { A.toast(msg); A.route(true); }
+    };
+    const now = Date.now(), len = c.end - c.start;
+    const act = {
+      startnow: () => save({ f: { start: now, end: now + len } }, '대회를 시작했습니다.'),
+      ext10: () => save({ f: { end: c.end + 600000 } }, '10분 늘렸습니다.'),
+      endnow: () => save({ f: { end: Date.now() } }, '대회를 끝냈습니다.'),
+      reopen: () => save({ f: { end: Date.now() + 1800000 } }, '30분 동안 다시 열었습니다.'),
+      cancel: () => save({ c: { cancel: true }, f: { hide: false } }, '대회를 취소했습니다. 문제 비공개도 풀었습니다.'),
+      uncancel: () => save({ c: { cancel: false } }, '취소를 철회했습니다.'),
+      delete: async () => {
+        if (C.mode === 'server') { try { await A.net.hideProblems(pidsOf(c), null); } catch (e) { A.toast(e.message); return; } }
+        await del('contests', c.id); A.toast('대회를 지웠습니다.'); location.hash = '#contests';
+        if (C.mode === 'server') A.reload();
+      },
+    };
+    A.view.querySelectorAll('[data-ca]').forEach((b) => {
+      const fn = act[b.dataset.ca];
+      if (b.classList.contains('del') || b.dataset.ca === 'endnow') A.armDelete(b, fn); else b.addEventListener('click', fn);
+    });
+    const e = document.getElementById('cedit');
+    if (e) e.addEventListener('click', async () => { const f = readForm(); if (!f) return; if (await saveContest(c.id, c, f)) { A.toast('저장했습니다.'); A.route(true); } });
+  }
+
+  let tick = 0, qtick = 0;
   views.contest = (id) => {
-    clearInterval(tick);
+    clearInterval(tick); clearInterval(qtick);
     freshen('contests');
     const c = C.data.contests.find((x) => x.id === String(id));
     if (!c) { A.view.innerHTML = `<div class="panel empty">${C.loaded ? '없는 대회입니다.' : '대회를 불러오는 중입니다.'} <a href="#contests">대회 목록</a></div>`; return; }
-    const st = cstate(c);
-    const showP = st !== 'soon' || C.admin;
+    const st = cstate(c), pids = pidsOf(c);
+    const showP = (st !== 'soon' && st !== 'cancel') || C.admin || (st === 'cancel' && pids.length);
     let myE = ((C.data.cres.find((r) => r.id === C.uid) || {}).c || {})[c.id] || {};
     if (C.mode === 'server') {
       myE = {};
-      A.db().subs.filter((x) => x.at >= c.start && x.at < c.end && c.pids.includes(x.pid)).forEach((x) => { const e = (myE[x.pid] = myE[x.pid] || {}); if (e.ac != null) return; if (x.v === 'AC') e.ac = x.at - c.start; else e.wa = (e.wa || 0) + 1; });
+      A.db().subs.filter((x) => x.at >= c.start && x.at < c.end && pids.includes(x.pid)).forEach((x) => { const e = (myE[x.pid] = myE[x.pid] || {}); if (e.ac != null) return; if (x.v === 'AC') e.ac = x.at - c.start; else e.wa = (e.wa || 0) + 1; });
     }
+    const k = SC(c);
     A.view.innerHTML = `<p class="small"><a href="#contests">← 대회 목록</a></p>
-      <section class="panel chead"><div><span class="cst ${st}">${CS[st]}</span><h1 class="ptitle">${esc(c.title)}</h1><p class="small muted">${A.fmtTime(c.start)} ~ ${A.fmtTime(c.end)}</p>${c.desc ? `<div class="stmt">${A.renderStmt(c.desc)}</div>` : ''}</div>
-        <div class="clock"><span class="small muted" id="clab">${st === 'soon' ? '시작까지' : st === 'run' ? '남은 시간' : '대회가 끝났습니다'}</span><b id="cclk">${st === 'done' ? '' : dur((st === 'soon' ? c.start : c.end) - Date.now())}</b></div></section>
-      <div class="cols" style="margin-top:20px"><section class="panel"><div class="ph"><h2>문제</h2>${st === 'run' ? '<span class="small muted">여기서 들어간 문제의 제출이 대회 기록에 들어갑니다</span>' : ''}</div>
-        ${showP ? `<table><tbody>${c.pids.map((pid, i) => { const p = A.byId(pid); const x = myE[pid] || {}; return `<tr><td class="n"><b>${LET(i)}</b></td><td>${p ? A.badge(p.lv) : ''}</td><td><a href="#p-${pid}" data-cp="${pid}">${p ? esc(p.title) : pid + '번'}</a></td><td class="small">${x.ac != null ? '<span class="st AC">맞힘</span>' : x.wa ? `<span class="st WA">${x.wa}번 틀림</span>` : ''}</td></tr>`; }).join('')}</tbody></table>` : '<div class="empty">대회가 시작되면 문제가 공개됩니다.</div>'}
-      </section><aside class="panel"><div class="ph"><h2>순위표</h2></div>${board(c)}</aside></div>`;
+      <section class="panel chead"><div><span class="cst ${st}">${CS[st]}</span><h1 class="ptitle">${esc(c.title)}</h1><p class="small muted">${A.fmtTime(c.start)} ~ ${A.fmtTime(c.end)}</p><p class="small">${esc(SCDESC(c))}</p>${c.desc ? `<div class="stmt">${A.renderStmt(c.desc)}</div>` : ''}</div>
+        <div class="clock"><span class="small muted" id="clab">${st === 'soon' ? '시작까지' : st === 'run' ? '남은 시간' : st === 'cancel' ? '취소된 대회입니다' : '대회가 끝났습니다'}</span><b id="cclk">${st === 'soon' || st === 'run' ? dur((st === 'soon' ? c.start : c.end) - Date.now()) : ''}</b></div></section>
+      <div class="cols" style="margin-top:20px"><div style="display:grid;gap:20px;align-content:start"><section class="panel"><div class="ph"><h2>문제</h2>${st === 'run' ? '<span class="small muted">여기서 들어간 문제의 제출이 대회 기록에 들어갑니다</span>' : st === 'soon' && C.admin ? '<span class="small muted">관리자에게만 보입니다</span>' : ''}</div>
+        ${showP ? `<table><tbody>${pids.map((pid, i) => { const p = A.byId(pid); const x = myE[pid] || {}; return `<tr><td class="n"><b>${LET(i)}</b></td><td>${p ? A.badge(p.lv) : ''}</td><td><a href="#p-${pid}" data-cp="${pid}">${p ? esc(strip(p.title)) : pid + '번'}</a></td>${k.type === 'score' ? `<td class="small muted">${k.pts[i] != null ? k.pts[i] : 100}점</td>` : ''}<td class="small">${x.ac != null ? '<span class="st AC">맞힘</span>' : x.wa ? `<span class="st WA">${x.wa}번 틀림</span>` : ''}</td></tr>`; }).join('')}</tbody></table>` : `<div class="empty">대회가 시작되면 문제가 공개됩니다.${c.n ? ` (${c.n}문제)` : ''}</div>`}
+      </section><section class="panel" id="cqa"><p class="muted small">공지와 질문을 불러오는 중…</p></section></div>
+      <aside class="panel"><div class="ph"><h2>순위표</h2></div>${board(c)}</aside></div>${adminPanel(c)}`;
     A.view.querySelectorAll('[data-cp]').forEach((a) => a.addEventListener('click', () => { if (cstate(c) === 'run') sessionStorage.setItem('moj-contest', c.id); else sessionStorage.removeItem('moj-contest'); }));
-    if (st !== 'done') tick = setInterval(() => {
+    bindAdmin(c);
+    drawQA(c);
+    if (st === 'run' || st === 'soon') qtick = setInterval(() => { const a = document.activeElement; if (!document.getElementById('cqa')) { clearInterval(qtick); return; } if (a && a.tagName === 'TEXTAREA') return; drawQA(c); }, 20000);
+    if (st === 'soon' || st === 'run') tick = setInterval(async () => {
       const el = document.getElementById('cclk'); if (!el) { clearInterval(tick); return; }
       const s2 = cstate(c);
-      if (s2 !== st) { clearInterval(tick); A.route(true); return; }
+      if (s2 !== st) { clearInterval(tick); if (C.mode === 'server') { await loadPids(); await A.reload(); } A.route(true); return; }
       el.textContent = dur((s2 === 'soon' ? c.start : c.end) - Date.now());
     }, 1000);
   };
+  const liveContestOf = (p) => C.data.contests.find((c) => (cstate(c) === 'run' || cstate(c) === 'soon') && pidsOf(c).includes(p.id));
   function contestBanner(p) {
     const cid = sessionStorage.getItem('moj-contest');
-    const c = cid && C.data.contests.find((x) => x.id === cid);
-    if (!c || cstate(c) !== 'run' || !c.pids.includes(p.id)) return '';
-    return `<a class="cbanner" href="#contest-${esc(c.id)}">대회 진행 중 · ${esc(c.title)} · ${LET(c.pids.indexOf(p.id))}번 · 남은 시간 ${dur(c.end - Date.now())}</a>`;
+    const c = (cid && C.data.contests.find((x) => x.id === cid && pidsOf(x).includes(p.id))) || liveContestOf(p);
+    if (!c || cstate(c) !== 'run') return '';
+    return `<a class="cbanner" href="#contest-${esc(c.id)}">대회 진행 중 · ${esc(c.title)} · ${LET(pidsOf(c).indexOf(p.id))}번 · 남은 시간 ${dur(c.end - Date.now())}</a>`;
   }
   async function contestSubmit(p, s) {
     if (C.mode === 'server') return; /* 서버가 제출 시각으로 직접 센다 */
     const cid = sessionStorage.getItem('moj-contest');
     const c = cid && C.data.contests.find((x) => x.id === cid);
-    if (!c || cstate(c, s.at) !== 'run' || !c.pids.includes(p.id) || !C.uid) return;
+    if (!c || cstate(c, s.at) !== 'run' || !pidsOf(c).includes(p.id) || !C.uid) return;
     const cur = C.data.cres.find((r) => r.id === C.uid);
     const body = cur ? JSON.parse(JSON.stringify((({ id, ...rest }) => rest)(cur))) : { c: {} };
     body.nick = nick(); body.c = body.c || {}; body.c[c.id] = body.c[c.id] || {};
@@ -327,73 +482,15 @@ window.MOJExt = (() => {
     await put('cres', C.uid, body);
   }
 
-  /* ── 타임어택 ── */
-  const TKEY = 'moj-ta-v1';
-  const tload = () => { try { return JSON.parse(localStorage.getItem(TKEY)) || { hist: [] }; } catch (e) { return { hist: [] }; } };
-  const tsave = (d) => { try { localStorage.setItem(TKEY, JSON.stringify(d)); } catch (e) { /* 저장 불가 */ } };
-  function taFinish(d) {
-    const r = d.run; if (!r) return;
-    const solved = Object.keys(r.solved).length;
-    const xp = r.pids.reduce((s, id) => s + (r.solved[id] ? A.M.levelOf((A.byId(id) || { lv: 1 }).lv).xp : 0), 0);
-    d.hist.unshift({ at: r.start, n: r.pids.length, mins: r.mins, lo: r.lo, hi: r.hi, solved, xp, used: Math.min(Date.now(), r.start + r.mins * 60000) - r.start });
-    d.hist = d.hist.slice(0, 30); d.last = d.hist[0]; d.run = null; tsave(d);
-  }
-  let ttick = 0;
-  views.ta = () => {
-    clearInterval(ttick);
-    const d = tload();
-    if (d.run && Date.now() >= d.run.start + d.run.mins * 60000) taFinish(d);
-    const M = A.M;
-    if (d.run) {
-      const r = d.run;
-      A.view.innerHTML = `<h1 class="pt">타임어택</h1><section class="panel chead"><div><p class="sub" style="margin:0">${r.pids.length}문제 · ${r.mins}분 · ${Object.keys(r.solved).length}문제 맞힘</p></div><div class="clock"><span class="small muted">남은 시간</span><b id="tclk">${dur(r.start + r.mins * 60000 - Date.now())}</b></div></section>
-        <section class="panel" style="margin-top:20px"><table><tbody>${r.pids.map((pid, i) => { const p = A.byId(pid); return `<tr><td class="n"><b>${i + 1}</b></td><td>${p ? A.badge(p.lv) : ''}</td><td><a href="#p-${pid}">${p ? esc(p.title) : pid}</a></td><td>${r.solved[pid] ? `<span class="st AC">${dur(r.solved[pid] - r.start)}</span>` : ''}</td></tr>`; }).join('')}</tbody></table>
-        <div class="row" style="margin-top:14px"><button class="btn" id="tstop">지금 끝내기</button></div></section>`;
-      A.armDelete(document.getElementById('tstop'), () => { taFinish(d); views.ta(); });
-      ttick = setInterval(() => { const el = document.getElementById('tclk'); if (!el) { clearInterval(ttick); return; } const left = r.start + r.mins * 60000 - Date.now(); if (left <= 0) { clearInterval(ttick); views.ta(); return; } el.textContent = dur(left); }, 1000);
-      return;
-    }
-    const subjOpts = M.SUBJECTS.map((s) => `<option>${esc(s.subject)}</option>`).join('');
-    const lvOpts = (sel) => M.LEVELS.map((L) => `<option value="${L.lv}" ${L.lv === sel ? 'selected' : ''}>${esc(L.label)}</option>`).join('');
-    A.view.innerHTML = `<h1 class="pt">타임어택</h1><p class="sub">고른 범위에서 문제를 뽑아 제한 시간 안에 최대한 많이 맞힙니다. 시간 안에 맞힌 문제만 기록됩니다.</p>
-      ${d.last ? `<section class="panel tares" style="margin-bottom:20px"><div class="ph"><h2>지난 기록</h2></div><p class="big"><b>${d.last.solved}</b> / ${d.last.n} 문제 · ${d.last.xp} XP · ${dur(d.last.used)}</p></section>` : ''}
-      <div class="cols"><section class="panel ed"><div class="two"><label class="f">부터<select id="tlo">${lvOpts(6)}</select></label><label class="f">까지<select id="thi">${lvOpts(12)}</select></label></div>
-        <label class="f">과목<select id="tsub"><option value="">모든 과목</option>${subjOpts}</select></label>
-        <div class="two"><label class="f">문제 수<select id="tn"><option>3</option><option selected>5</option><option>8</option><option>10</option></select></label><label class="f">제한 시간<select id="tm"><option value="10">10분</option><option value="20">20분</option><option value="30" selected>30분</option><option value="60">60분</option></select></label></div>
-        <label class="row small"><input type="checkbox" id="tun" checked> 아직 안 맞힌 문제만</label>
-        <div class="row"><button class="btn pri" id="tgo">시작</button></div><p class="small muted" id="tmsg" style="margin:0"></p></section>
-        <aside class="panel"><div class="ph"><h2>기록</h2></div>${d.hist.length ? `<table><tbody>${d.hist.slice(0, 10).map((h) => `<tr><td class="small muted">${A.fmtTime(h.at).slice(5)}</td><td>${A.badge(h.lo)}~${A.badge(h.hi)}</td><td><b>${h.solved}</b>/${h.n}</td><td class="small">${h.mins}분</td></tr>`).join('')}</tbody></table>` : '<p class="small muted">아직 기록이 없습니다.</p>'}</aside></div>`;
-    document.getElementById('tgo').addEventListener('click', () => {
-      let lo = +document.getElementById('tlo').value, hi = +document.getElementById('thi').value; if (lo > hi) [lo, hi] = [hi, lo];
-      const sub = document.getElementById('tsub').value, n = +document.getElementById('tn').value;
-      const solved = A.solvedSet();
-      let pool = A.db().problems.filter((p) => p.lv >= lo && p.lv <= hi && (!sub || p.subject === sub) && (!document.getElementById('tun').checked || !solved.has(p.id)));
-      if (pool.length < n) { document.getElementById('tmsg').textContent = `이 범위에는 문제가 ${pool.length}개뿐입니다. 범위를 넓히거나 문제 수를 줄여 주세요.`; return; }
-      pool = pool.sort(() => Math.random() - 0.5).slice(0, n).sort((a, b) => a.lv - b.lv);
-      d.run = { pids: pool.map((p) => p.id), start: Date.now(), mins: +document.getElementById('tm').value, lo, hi, solved: {} };
-      tsave(d); views.ta();
-    });
-  };
-  function taSubmit(p, s) {
-    const d = tload(); const r = d.run;
-    if (!r || s.v !== 'AC' || !r.pids.includes(p.id) || r.solved[p.id] || s.at > r.start + r.mins * 60000) return;
-    r.solved[p.id] = s.at; tsave(d);
-    if (Object.keys(r.solved).length === r.pids.length) { taFinish(d); A.toast('타임어택의 모든 문제를 맞혔습니다.'); }
-  }
-  function taBanner(p) {
-    const r = tload().run;
-    if (!r || !r.pids.includes(p.id) || Date.now() > r.start + r.mins * 60000) return '';
-    return `<a class="cbanner ta" href="#ta">타임어택 · ${Object.keys(r.solved).length}/${r.pids.length} 맞힘 · 남은 시간 ${dur(r.start + r.mins * 60000 - Date.now())}</a>`;
-  }
-
   return {
     views,
     init(api) { A = api; if (api.online) serverInit(); else { localInit(); connect(); } },
     userChanged() { if (C.mode === 'server') { serverUser(); rerender(); } },
     noticePanelHtml,
     problemAside,
-    banner: (p) => contestBanner(p) + taBanner(p),
-    onSubmit(p, s) { contestSubmit(p, s); taSubmit(p, s); },
+    banner: (p) => contestBanner(p),
+    title: (p) => (liveContestOf(p) ? strip(p.title) : p.title),
+    onSubmit(p, s) { contestSubmit(p, s); },
     isAdmin: () => C.admin,
   };
 })();

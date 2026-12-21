@@ -99,3 +99,9 @@ nav a[hidden]{display:none}
 /* 문제 그림 */
 .stmt figure.fig{margin:14px 0;text-align:center}
 .stmt figure.fig img{max-width:min(100%,420px);height:auto;border-radius:6px;background:#fff;padding:6px}
+table.sb td.fz{background:light-dark(#EEF0F6,#22252E);color:var(--mute)}
+.cnote{padding:10px 12px;border-radius:10px;background:var(--soft);margin-bottom:8px}
+.cq{border-top:1px solid var(--line);padding:10px 0}
+.cq.wait .stmt{opacity:.9}
+.cans{margin-top:6px;padding:8px 10px;border-left:3px solid var(--ac);background:var(--soft);border-radius:0 8px 8px 0}
+.cst.cancel{background:light-dark(#FBE7E7,#3A1C1C);color:light-dark(#A02020,#F59090)}

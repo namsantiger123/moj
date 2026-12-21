@@ -182,6 +182,19 @@ window.MOJNet = (() => {
   };
   N.del = async (t, id) => must(sb.from(t).delete().eq('id', id), '지우지 못했습니다.');
   N.contestBoard = async (cid) => must(sb.rpc('contest_board', { cid }), '순위표를 불러오지 못했습니다.');
+
+  /* 대회: 문제 목록(시작 전엔 관리자만), 문제 비공개, 공지·질문 */
+  N.contestPids = async () => {
+    const r = await sb.from('contest_secret').select('id,pids,start_at');
+    if (r.error) return {};
+    const o = {}; (r.data || []).forEach((x) => (o[x.id] = x.pids || [])); return o;
+  };
+  N.setContestPids = async (id, pids, start) => must(sb.from('contest_secret').upsert({ id, pids, start_at: new Date(start).toISOString() }), '대회 문제를 저장하지 못했습니다.');
+  N.hideProblems = async (pids, until) => { if (pids.length) await must(sb.from('problems').update({ hidden_until: until ? new Date(until).toISOString() : null }).in('id', pids), '문제 공개 시각을 바꾸지 못했습니다.'); };
+  N.cqa = async (cid) => (await must(sb.from('cqa').select('id,data,uid,at').eq('cid', cid).order('at'), '공지와 질문을 불러오지 못했습니다.'))
+    .map((r) => Object.assign({}, r.data, { id: r.id, uid: r.uid, at: Date.parse(r.at) }));
+  N.cqaPut = async (cid, id, data, isNew) => isNew ? must(sb.from('cqa').insert({ id, cid, data }), '올리지 못했습니다.') : must(sb.from('cqa').update({ data }).eq('id', id), '저장하지 못했습니다.');
+  N.cqaDel = async (id) => must(sb.from('cqa').delete().eq('id', id), '지우지 못했습니다.');
   N.watch = (t, cb) => sb.channel('moj-' + t).on('postgres_changes', { event: '*', schema: 'public', table: t }, cb).subscribe();
   /* 다른 탭에서 로그인·로그아웃한 경우. 콜백 안에서 바로 서버를 부르면 멈출 수 있어 한 박자 미룬다 */
   N.onAuth = (cb) => sb.auth.onAuthStateChange((ev, session) => {

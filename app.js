@@ -410,7 +410,7 @@
         <article class="panel">
           ${window.MOJExt ? MOJExt.banner(p) : ''}
           <div class="phead"><span class="id">${p.id}번</span>${badge(p.lv)}</div>
-          <h1 class="ptitle">${esc(p.title)}</h1>
+          <h1 class="ptitle">${esc(window.MOJExt && MOJExt.title ? MOJExt.title(p) : p.title)}</h1>
           <div class="meta">${p.subject ? `<span class="chip">${esc(p.subject)}</span>` : ''}${(p.units || []).map((u) => `<span class="chip">${esc(u)}</span>`).join('')}</div>
           <div class="stmt">${renderStmt(p.statement)}</div>
           <section class="ans" aria-label="답 입력">
@@ -1172,7 +1172,7 @@
 
   /* 예시 문제의 채점 옵션 자리 맞추기 */
   db.problems.forEach((p) => { if (p.opt) { p[p.type] = Object.assign({}, p.opt); if (p.type === 'form') p.expr = Object.assign({}, p.opt); } });
-  const API = { db: () => db, save, byId, toast, route, renderStmt, fmtTime, badge, armDelete: armDelete2, upsertLive, solvedSet, M, view, net: N, online: ONLINE };
+  const API = { db: () => db, save, byId, toast, route, renderStmt, fmtTime, badge, armDelete: armDelete2, upsertLive, solvedSet, M, view, net: N, online: ONLINE, reload };
   if (ONLINE) {
     view.innerHTML = '<div class="panel empty">서버에서 문제를 불러오는 중…</div>';
     (async () => {
