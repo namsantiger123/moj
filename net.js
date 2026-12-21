@@ -70,13 +70,54 @@ window.MOJNet = (() => {
   }
 
   /* 화면이 쓰는 저장소 모양으로 서버 데이터를 모은다 */
+  /* 문제 캐시: 브라우저(IndexedDB)에 받아 둔 문제는 다시 받지 않고, 바뀐 문제만 새로 받는다 */
+  const IDB = { db: null };
+  function idb() {
+    if (IDB.db) return IDB.db;
+    IDB.db = new Promise((res) => {
+      try {
+        const r = indexedDB.open('moj-cache', 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('kv');
+        r.onsuccess = () => res(r.result);
+        r.onerror = () => res(null);
+      } catch (e) { res(null); }
+    });
+    return IDB.db;
+  }
+  async function cget(k) { const d = await idb(); if (!d) return null; return new Promise((res) => { try { const q = d.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); } catch (e) { res(null); } }); }
+  async function cput(k, v) { const d = await idb(); if (!d) return; try { d.transaction('kv', 'readwrite').objectStore('kv').put(v, k); } catch (e) { /* 저장 못 해도 괜찮다 */ } }
+  async function byIds(table, cols, ids) {
+    const out = [];
+    const parts = []; for (let i = 0; i < ids.length; i += 200) parts.push(ids.slice(i, i + 200));
+    for (const rows of await Promise.all(parts.map((c) => must(sb.from(table).select(cols).in('id', c), '목록을 불러오지 못했습니다.')))) out.push(...rows);
+    return out;
+  }
+  async function cachedProblems(withSecrets) {
+    const skey = withSecrets ? 'sec:' + N.user.id : '';
+    const [list, cache, scache] = await Promise.all([all('problems', 'id,updated_at', 'id'), cget('problems'), skey ? cget(skey) : null]);
+    const old = (cache && cache.rows) || {}, oldSec = scache || {};
+    const need = list.filter((r) => !old[r.id] || old[r.id].u !== r.updated_at).map((r) => r.id);
+    const needSec = withSecrets ? list.filter((r) => need.includes(r.id) || !oldSec[r.id]).map((r) => r.id) : [];
+    const [fresh, freshSec] = await Promise.all([
+      need.length ? byIds('problems', 'id,data,status,author,note,created_at,updated_at', need) : [],
+      needSec.length ? byIds('problem_secrets', 'id,answers,solution', needSec) : [],
+    ]);
+    const rows = {}, sec = {};
+    list.forEach((r) => { if (old[r.id] && old[r.id].u === r.updated_at) rows[r.id] = old[r.id]; });
+    fresh.forEach((r) => (rows[r.id] = { u: r.updated_at, r: { id: r.id, data: r.data, status: r.status, author: r.author, note: r.note, created_at: r.created_at } }));
+    if (withSecrets) { list.forEach((r) => { if (oldSec[r.id] && !needSec.includes(r.id)) sec[r.id] = oldSec[r.id]; }); freshSec.forEach((x) => (sec[x.id] = x)); }
+    cput('problems', { rows });
+    if (skey) cput(skey, sec);
+    return { probs: list.map((r) => rows[r.id] && rows[r.id].r).filter(Boolean), secrets: withSecrets ? Object.values(sec) : [] };
+  }
+
+  /* 화면이 쓰는 저장소 모양으로 서버 데이터를 모은다 */
   N.load = async () => {
-    const [probs, books, stats] = await Promise.all([
-      all('problems', 'id,data,status,author,note,created_at', 'id'),
+    const [{ probs, secrets }, books, stats] = await Promise.all([
+      cachedProblems(!!N.user),
       all('books', 'id,title,descr,pids', 'id'),
       must(sb.rpc('problem_stats'), '통계를 불러오지 못했습니다.'),
     ]);
-    const secrets = N.user ? await all('problem_secrets', 'id,answers,solution', 'id') : [];
     const sec = new Map(secrets.map((s) => [s.id, s]));
     const toP = (r) => {
       const p = Object.assign({}, r.data, { id: r.id, status: r.status, author: r.author, note: r.note, created: Date.parse(r.created_at) });

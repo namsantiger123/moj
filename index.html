@@ -42,16 +42,17 @@
 <main class="wrap" id="view">
   <p class="muted">화면을 불러오는 중입니다.</p>
 </main>
-<script src="vendor/katex/katex.min.js"></script>
-<script src="vendor/mathlive/mathlive.min.js"></script>
-<script src="data.js"></script>
-<script src="stats.js"></script>
-<script src="judge.js"></script>
-<script src="config.js"></script>
-<script src="vendor/supabase/supabase.js"></script>
-<script src="net.js"></script>
-<script src="social.js"></script>
-<script src="app.js"></script>
+<script defer src="vendor/katex/katex.min.js"></script>
+<script defer src="vendor/mathlive/mathlive.min.js"></script>
+<script defer src="data.js"></script>
+<script defer src="stats.js"></script>
+<script defer src="bank.js"></script>
+<script defer src="judge.js"></script>
+<script defer src="config.js"></script>
+<script defer src="vendor/supabase/supabase.js"></script>
+<script defer src="net.js"></script>
+<script defer src="social.js"></script>
+<script defer src="app.js"></script>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;const h=c.closest('table').tHead;c.dataset.l=h&&h.rows[0].cells[i]?h.rows[0].cells[i].textContent:''}}).observe(document.body,{childList:true,subtree:true})</script>
 </body>
 </html>
