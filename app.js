@@ -708,7 +708,7 @@
       </section>
       <section class="pstats">
         <div class="panel"><span class="small muted">티어</span><div class="row" style="margin-top:6px">${tierChip(ut.lv, 'lg')}</div><div class="pbar" style="margin-top:12px;--c:${ut.L ? ut.L.tier.color : 'var(--ink)'}"><i style="width:${Math.round(ut.frac * 100)}%"></i></div><p class="note">${ut.next ? `${esc(ut.next.label)}까지 레이팅 ${ut.toNext}` : '최고 단계'}</p></div>
-        <div class="panel"><span class="small muted">레이팅</span><b class="big" style="display:block;margin-top:6px">${r.total.toLocaleString()}</b><p class="note">상위 100문제 ${r.top} + 해결 수 ${r.countBonus} + 클래스 ${r.classBonus} + 기여 ${r.voteBonus}</p></div>
+        <div class="panel"><span class="small muted">레이팅</span><b class="big" style="display:block;margin-top:6px">${r.total.toLocaleString()}</b><p class="note">상위 200문제 ${r.top} + 해결 수 ${r.countBonus} + 클래스 ${r.classBonus} + 기여 ${r.voteBonus}</p></div>
         <div class="panel"><span class="small muted">클래스</span><b class="big" style="display:block;margin-top:6px">${r.cls || '–'}</b><p class="note">${cl.prog[r.cls] ? `클래스 ${r.cls + 1}: ${esc(M.levelOf(cl.prog[r.cls].min).label)} 이상 ${cl.prog[r.cls].have}/${cl.prog[r.cls].need}문제` : '최고 클래스'}</p></div>
         <div class="panel"><span class="small muted">스트릭</span><b class="big" style="display:block;margin-top:6px">${st.cur}일</b><p class="note">최장 ${st.best}일 · 푼 날 ${st.days}일${st.today ? '' : ' · 오늘 아직 안 풂'}</p></div>
       </section>
@@ -780,7 +780,7 @@
   const fakeDb = (subs, nvotes, prof) => ({ problems: db.problems, subs, votes: Object.fromEntries(Array.from({ length: nvotes || 0 }, (_, i) => [i, 1])), profile: prof, books: db.books });
   function viewRank() {
     if (ONLINE) {
-      view.innerHTML = '<h1 class="pt">랭킹</h1><p class="sub">레이팅 순입니다. 레이팅은 푼 문제 상위 100개의 난이도 합에 해결 수, 클래스, 난이도 기여 보너스를 더한 값입니다.</p><div class="panel" id="rkbox"><p class="muted">불러오는 중…</p></div>';
+      view.innerHTML = '<h1 class="pt">랭킹</h1><p class="sub">레이팅 순입니다. 레이팅은 푼 문제 상위 200개의 난이도 합에 해결 수, 클래스, 난이도 기여 보너스를 더한 값입니다.</p><div class="panel" id="rkbox"><p class="muted">불러오는 중…</p></div>';
       N.ranking().then((rows) => {
         const box = document.getElementById('rkbox'); if (!box) return;
         const list = rows.map((u) => { const d = fakeDb((u.solved || []).map((pid) => ({ pid, v: 'AC', at: 0 })), +u.votes, {}); const rr = S.rating(d); return { h: u.handle, r: rr, t: S.userTier(rr.total) }; })
@@ -802,7 +802,7 @@
     const counts = {};
     db.problems.forEach((p) => { counts[p.lv] = (counts[p.lv] || 0) + 1; });
     view.innerHTML = `<h1 class="pt">티어</h1>
-      <p class="sub">문제 난이도는 피타고라스부터 리만까지 6티어, 티어마다 V(쉬움)부터 I(어려움)까지 5단계로 모두 30단계입니다. 내 티어는 solved.ac처럼 레이팅으로 정합니다. 레이팅은 푼 문제 중 어려운 순서로 100개의 단계 번호를 더하고, 푼 문제 수·클래스·난이도 기여 보너스를 더한 값입니다. 레이팅 경계는 solved.ac보다 넓게 잡아서 티어가 천천히 오릅니다. 높은 티어에 가려면 어려운 문제를 많이 풀어야 합니다.</p>
+      <p class="sub">문제 난이도는 피타고라스부터 리만까지 6티어, 티어마다 V(쉬움)부터 I(어려움)까지 5단계로 모두 30단계입니다. 내 티어는 solved.ac처럼 레이팅으로 정합니다. 레이팅은 푼 문제 중 어려운 순서로 200개의 단계 번호를 더하고, 푼 문제 수·클래스·난이도 기여 보너스를 더한 값입니다. 레이팅 경계는 solved.ac보다 넓게 잡아서 티어가 천천히 오릅니다. 높은 티어에 가려면 어려운 문제를 많이 풀어야 합니다.</p>
       <div class="panel"><div class="scroll"><table class="ladder"><thead><tr><th>단계</th><th>이름</th><th style="text-align:right">문제 점수</th><th style="text-align:right">문제 XP</th><th style="text-align:right">이 티어가 되는 레이팅</th><th style="text-align:right">문제 수</th></tr></thead>
       <tbody>${M.LEVELS.slice().reverse().map((L) => `<tr class="${L.lv === ut.lv ? 'mine' : ''}"><td>${badge(L.lv)}</td><td>${esc(L.label)}${L.lv === ut.lv ? ' <span class="chip on">지금 내 티어</span>' : ''}</td><td class="x">${L.lv}</td><td class="x">${L.xp.toLocaleString()}</td><td class="x">${S.THRESH[L.lv - 1].toLocaleString()}</td><td class="x">${counts[L.lv] || 0}</td></tr>`).join('')}</tbody></table></div></div>`;
   }
