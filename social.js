@@ -450,8 +450,13 @@ window.MOJExt = (() => {
         ${showP ? `<table><tbody>${pids.map((pid, i) => { const p = A.byId(pid); const x = myE[pid] || {}; return `<tr><td class="n"><b>${LET(i)}</b></td><td>${p ? A.badge(p.lv) : ''}</td><td><a href="#p-${pid}" data-cp="${pid}">${p ? A.inline(strip(p.title)) : pid + '번'}</a></td>${k.type === 'score' ? `<td class="small muted">${k.pts[i] != null ? k.pts[i] : 100}점</td>` : ''}<td class="small">${x.ac != null ? '<span class="st AC">맞힘</span>' : x.wa ? `<span class="st WA">${x.wa}번 틀림</span>` : ''}</td></tr>`; }).join('')}</tbody></table>` : `<div class="empty">대회가 시작되면 문제가 공개됩니다.${c.n ? ` (${c.n}문제)` : ''}</div>`}
       </section><section class="panel" id="cqa"><p class="muted small">공지와 질문을 불러오는 중…</p></section></div>
       <aside class="panel"><div class="ph"><h2>순위표</h2></div>${board(c)}</aside></div>${adminPanel(c)}`;
-    A.view.querySelectorAll('[data-cp]').forEach((a) => a.addEventListener('click', () => { if (cstate(c) === 'run') sessionStorage.setItem('moj-contest', c.id); else sessionStorage.removeItem('moj-contest'); }));
+    A.view.querySelectorAll('[data-cp]').forEach((a) => a.addEventListener('click', () => { if (cstate(c) === 'run' || sessionStorage.getItem('moj-prev') === c.id) sessionStorage.setItem('moj-contest', c.id); else sessionStorage.removeItem('moj-contest'); }));
     bindAdmin(c);
+    if (C.admin && pids.length && cstate(c) !== 'run') {
+      const b = document.createElement('button'); b.className = 'btn sm'; b.textContent = '참가자 화면 미리보기'; b.style.marginTop = '10px';
+      b.addEventListener('click', () => { sessionStorage.setItem('moj-prev', c.id); sessionStorage.setItem('moj-contest', c.id); location.hash = '#p-' + pids[0]; });
+      const h = A.view.querySelector('.chead > div'); if (h) h.appendChild(b);
+    }
     drawQA(c);
     if (st === 'run' || st === 'soon') qtick = setInterval(() => { const a = document.activeElement; if (!document.getElementById('cqa')) { clearInterval(qtick); return; } if (a && a.tagName === 'TEXTAREA') return; drawQA(c); }, 20000);
     if (st === 'soon' || st === 'run') tick = setInterval(async () => {
@@ -461,6 +466,67 @@ window.MOJExt = (() => {
       el.textContent = dur((s2 === 'soon' ? c.start : c.end) - Date.now());
     }, 1000);
   };
+
+  /* 대회 화면 격리: 진행 중인 대회의 문제를 풀 때는 사이트 메뉴를 숨기고 대회 막대만 보인다 */
+  const AR = { key: '', c: null, raw: null, at: 0 };
+  function arenaContest() {
+    const h = location.hash, prev = sessionStorage.getItem('moj-prev');
+    const ok = (c) => c && (cstate(c) === 'run' || (C.admin && prev === c.id));
+    let m = h.match(/^#contest-(\d+)$/);
+    if (m) { const c = C.data.contests.find((x) => x.id === m[1]); return ok(c) ? { c, pid: 0 } : null; }
+    m = h.match(/^#p-(\d+)$/);
+    const cid = sessionStorage.getItem('moj-contest');
+    if (m && cid) { const c = C.data.contests.find((x) => x.id === cid); if (ok(c) && pidsOf(c).includes(+m[1])) return { c, pid: +m[1] }; }
+    return null;
+  }
+  async function arenaBoard(c) {
+    if (Date.now() - AR.at < 20000 && AR.raw && AR.c === c.id) return;
+    AR.at = Date.now(); AR.c = c.id;
+    try {
+      if (C.mode === 'server') {
+        const rs = await A.net.contestBoard(c.id); const by = {};
+        rs.forEach((r) => { (by[r.handle] = by[r.handle] || {})[r.pid] = { ac: r.ac_ms == null ? null : +r.ac_ms, wa: r.wa }; });
+        AR.raw = Object.entries(by).map(([h, e]) => ({ nick: h, me: A.net.me && A.net.me.handle === h, e }));
+      } else AR.raw = C.data.cres.map((r) => ({ nick: r.nick || '익명', me: r.id === C.uid, e: (r.c || {})[c.id] || {} }));
+    } catch (e) { AR.raw = AR.raw || []; }
+    drawArenaInfo(c);
+  }
+  function drawArenaInfo(c) {
+    const bar = document.getElementById('arena'); if (!bar || !AR.raw) return;
+    const { rows } = rank(c, AR.raw, C.admin), me = rows.find((r) => r.me), pids = pidsOf(c);
+    const mine = me ? me.cells : [];
+    bar.querySelectorAll('[data-at]').forEach((a) => { const x = mine[+a.dataset.at] || {}; a.classList.toggle('ok', x.ac != null); a.classList.toggle('no', x.ac == null && !!x.wa); });
+    const r = bar.querySelector('#arank'); if (r) r.textContent = me ? `${me.rank}위 / ${rows.length}명 · ${me.solved}문제` : `순위 없음 · ${rows.length}명 참가`;
+    const b = bar.querySelector('#aboard'); if (b && !b.hidden) b.innerHTML = boardHtml(c, AR.raw);
+    void pids;
+  }
+  function applyArena() {
+    const a = arenaContest(), body = document.body;
+    let bar = document.getElementById('arena');
+    if (!a) { body.classList.remove('arena'); if (bar) bar.remove(); AR.key = ''; return; }
+    const { c, pid } = a, pids = pidsOf(c), key = c.id + ':' + pid;
+    body.classList.add('arena');
+    if (AR.key !== key || !bar) {
+      AR.key = key;
+      if (!bar) { bar = document.createElement('div'); bar.id = 'arena'; document.body.insertBefore(bar, document.body.firstChild); }
+      const prev = cstate(c) !== 'run';
+      bar.innerHTML = `<div class="ain"><div class="atop"><b class="at">${esc(c.title)}${prev ? ' <span class="small">(관리자 미리보기)</span>' : ''}</b>
+        <span class="aclk"><span class="small">남은 시간</span> <b id="aclk">${dur(c.end - Date.now())}</b></span>
+        <span class="arank" id="arank">순위 불러오는 중…</span>
+        <button class="btn sm" id="abtn" type="button">순위표</button>
+        <a class="btn sm" href="#contest-${esc(c.id)}">대회 메인</a>
+        <button class="btn sm" id="aexit" type="button">나가기</button></div>
+        <nav class="atabs" aria-label="대회 문제">${pids.map((q, i) => `<a href="#p-${q}" data-at="${i}" class="${q === pid ? 'on' : ''}">${LET(i)}</a>`).join('')}</nav>
+        <div id="aboard" class="panel" hidden></div></div>`;
+      bar.querySelector('#abtn').addEventListener('click', () => { const b = bar.querySelector('#aboard'); b.hidden = !b.hidden; if (!b.hidden) { b.innerHTML = AR.raw ? boardHtml(c, AR.raw) : '<p class="muted small">불러오는 중…</p>'; AR.at = 0; arenaBoard(c); } });
+      bar.querySelector('#aexit').addEventListener('click', () => { if (!confirm('대회 화면에서 나갈까요? 대회 중이면 언제든 대회 메뉴에서 다시 들어올 수 있습니다.')) return; sessionStorage.removeItem('moj-contest'); sessionStorage.removeItem('moj-prev'); location.hash = '#contests'; });
+      drawArenaInfo(c);
+    }
+    const k = document.getElementById('aclk'); if (k) k.textContent = dur(c.end - Date.now());
+    arenaBoard(c);
+  }
+  addEventListener('hashchange', () => setTimeout(applyArena, 0));
+  setInterval(() => { try { applyArena(); } catch (e) { /* 다음 틱 */ } }, 1000);
   const liveContestOf = (p) => C.data.contests.find((c) => (cstate(c) === 'run' || cstate(c) === 'soon') && pidsOf(c).includes(p.id));
   function contestBanner(p) {
     const cid = sessionStorage.getItem('moj-contest');
