@@ -200,7 +200,7 @@ window.MOJNet = (() => {
   N.applyPack = async (pack, log) => {
     const chunk = (a, k) => { const r = []; for (let i = 0; i < a.length; i += k) r.push(a.slice(i, i + k)); return r; };
     const canon = (v) => Array.isArray(v) ? '[' + v.map(canon).join(',') + ']' : v && typeof v === 'object' ? '{' + Object.keys(v).sort().map((k) => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}' : JSON.stringify(v);
-    const fetchAll = async (t, cols) => { const out = []; for (let o = 0; ; o += 1000) { const r = await sb.from(t).select(cols).range(o, o + 999); if (r.error) return null; out.push(...r.data); if (r.data.length < 1000) break; } return out; };
+    const fetchAll = async (t, cols) => { const out = []; for (let o = 0; ; o += 1000) { const r = await sb.from(t).select(cols).order('id').range(o, o + 999); if (r.error) return null; out.push(...r.data); if (r.data.length < 1000) break; } return out; };
     log('서버의 기존 문제와 비교하는 중');
     const oldP = await fetchAll('problems', 'id,data,status'), oldS = await fetchAll('problem_secrets', 'id,answers,solution');
     const pm = new Map((oldP || []).map((r) => [r.id, canon(r.data) + '|' + r.status]));
