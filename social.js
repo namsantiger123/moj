@@ -5,7 +5,9 @@ window.MOJExt = (() => {
   const views = {};
   const LKEY = 'moj-social-v1';
   const COLS = ['notices', 'posts', 'replies', 'contests', 'cres', 'live', 'cqa'];
-  const C = { mode: 'local', db: null, uid: 'local', admin: true, canWrite: true, data: {}, loaded: false };
+  const C = { mode: 'local', db: null, uid: 'local', real: true, canWrite: true, data: {}, loaded: false };
+  /* 미리보기 중에는 관리자도 참가자로 취급한다 */
+  Object.defineProperty(C, 'admin', { get: () => C.real && !previewing() });
   COLS.forEach((c) => (C.data[c] = []));
 
   /* ── 로컬 저장 ── */
@@ -59,7 +61,7 @@ window.MOJExt = (() => {
   function serverUser() {
     const N = A.net;
     C.uid = N.user ? N.user.id : '';
-    C.admin = N.isAdmin();
+    C.real = N.isAdmin();
     C.canWrite = !!N.me;
   }
   async function serverInit() {
@@ -84,10 +86,10 @@ window.MOJExt = (() => {
       C.uid = (user && (await user.id())) || '';
       const own = user ? await user.isOwner() : false;
       const ed = user ? await user.canEdit() : false;
-      C.admin = !!(own || ed);
+      C.real = !!(own || ed);
       const cw = user ? await user.can('data.write') : null;
       C.canWrite = cw !== false;
-    } catch (e) { C.admin = false; }
+    } catch (e) { C.real = false; }
     const timer = setTimeout(() => { if (!C.loaded) { C.slow = true; rerender(); } }, 10000);
     COLS.forEach((col) => {
       db.collection(col).onSnapshot((snap) => {
@@ -229,6 +231,17 @@ window.MOJExt = (() => {
   /* ── 대회 ── */
   const cstate = (c, now = Date.now()) => (c.cancel ? 'cancel' : now < c.start ? 'soon' : now < c.end ? 'run' : 'done');
   const CS = { soon: '예정', run: '진행 중', done: '종료', cancel: '취소됨' };
+  function preview() { if (!C.real) return null; try { return JSON.parse(sessionStorage.getItem('moj-prev')); } catch (e) { return null; } }
+  function previewing() {
+    const pv = preview(); if (!pv || !pv.id) return false;
+    if (location.hash === '#contest-' + pv.id) return true;
+    const m = location.hash.match(/^#p-(\d+)$/), c = m && C.data.contests.find((x) => x.id === pv.id);
+    return !!(c && pidsOf(c).includes(+m[1]));
+  }
+  const contestOf = (id) => {
+    const c = C.data.contests.find((x) => x.id === String(id)), pv = c && preview();
+    return pv && pv.id === c.id ? Object.assign({}, c, { start: pv.at, end: pv.at + (c.end - c.start), cancel: false, preview: true }) : c;
+  };
   const LET = (i) => String.fromCharCode(65 + i);
   const strip = (t) => String(t || '').replace(/^\s*\[[^\]]*\]\s*/, '');
   const dur = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return (h ? h + ':' : '') + String(m).padStart(2, '0') + ':' + String(x).padStart(2, '0'); };
@@ -325,7 +338,7 @@ window.MOJExt = (() => {
         return x;
       });
       return { nick: r.nick, me: r.me, solved, pen, score, cells };
-    }).filter((r) => r.cells.some((x) => x.ac != null || x.wa || x.frozen));
+    }).filter((r) => C.mode === 'server' || r.cells.some((x) => x.ac != null || x.wa || x.frozen));
     const key = (r) => (k.type === 'score' ? [-r.score, r.pen] : [-r.solved, r.pen]);
     rows.sort((a, b) => { const x = key(a), y = key(b); return x[0] - y[0] || x[1] - y[1]; });
     rows.forEach((r, i) => { const p = rows[i - 1]; r.rank = p && key(p)[0] === key(r)[0] && key(p)[1] === key(r)[1] ? p.rank : i + 1; });
@@ -338,18 +351,26 @@ window.MOJExt = (() => {
     return (frozen ? '<p class="small muted">순위표가 동결되었습니다. 동결 뒤의 결과는 대회가 끝나면 공개됩니다.</p>' : '')
       + (rows.length ? `<div class="scroll"><table class="sb"><thead>${head}</thead><tbody>${rows.map((r) => `<tr class="${r.me ? 'mine' : ''}"><td>${r.rank}</td><td>${esc(r.nick)}</td><td><b>${k.type === 'score' ? r.score : r.solved}</b></td><td>${r.pen}</td>${r.cells.map(cell).join('')}</tr>`).join('')}</tbody></table></div>` : '<div class="empty">아직 제출이 없습니다.</div>');
   }
+  /* 내 제출로 만든 대회 기록 (관리자 자동 정답은 뺀다) */
+  function myCells(c) {
+    const e = {}, pids = pidsOf(c);
+    A.db().subs.filter((x) => x.at >= c.start && x.at < c.end && pids.includes(x.pid) && !(x.ans && x.ans.auto)).forEach((x) => { const t = (e[x.pid] = e[x.pid] || {}); if (t.ac != null) return; if (x.v === 'AC') t.ac = x.at - c.start; else t.wa = (t.wa || 0) + 1; });
+    return e;
+  }
+  async function boardRaw(c) {
+    if (c.preview) return [{ nick: nick(), me: true, e: myCells(c) }];
+    if (C.mode !== 'server') return C.data.cres.map((r) => ({ nick: r.nick || '익명', me: r.id === C.uid, e: (r.c || {})[c.id] || {} }));
+    const by = {};
+    (await A.net.contestBoard(c.id)).forEach((r) => { const u = (by[r.handle] = by[r.handle] || {}); if (r.pid != null) u[r.pid] = { ac: r.ac_ms == null ? null : +r.ac_ms, wa: r.wa }; });
+    return Object.entries(by).map(([h, e]) => ({ nick: h, me: !!A.net.me && A.net.me.handle === h, e }));
+  }
   function board(c) {
     if (c.cancel) return '<div class="empty">취소된 대회라 순위를 매기지 않습니다.</div>';
-    if (C.mode === 'server') {
-      A.net.contestBoard(c.id).then((rs) => {
-        const by = {};
-        rs.forEach((r) => { (by[r.handle] = by[r.handle] || {})[r.pid] = { ac: r.ac_ms == null ? null : +r.ac_ms, wa: r.wa }; });
-        const raw = Object.entries(by).map(([h, e]) => ({ nick: h, me: A.net.me && A.net.me.handle === h, e }));
-        const el = document.getElementById('cboard'); if (el) el.innerHTML = boardHtml(c, raw);
-      }).catch((e) => { const el = document.getElementById('cboard'); if (el) el.textContent = e.message; });
-      return '<div id="cboard"><p class="muted small">불러오는 중…</p></div>';
-    }
-    return boardHtml(c, C.data.cres.map((r) => ({ nick: r.nick || '익명', me: r.id === C.uid, e: (r.c || {})[c.id] || {} })));
+    setTimeout(async () => {
+      let h; try { h = boardHtml(c, await boardRaw(c)); } catch (e) { h = `<p class="muted small">${esc(e.message)}</p>`; }
+      const el = document.getElementById('cboard'); if (el) el.innerHTML = h;
+    }, 0);
+    return '<div id="cboard"><p class="muted small">불러오는 중…</p></div>';
   }
 
   /* 대회 공지와 질문 */
@@ -437,29 +458,26 @@ window.MOJExt = (() => {
   views.contest = (id) => {
     clearInterval(tick); clearInterval(qtick);
     freshen('contests');
-    const c = C.data.contests.find((x) => x.id === String(id));
+    const c = contestOf(id);
     if (!c) { A.view.innerHTML = `<div class="panel empty">${C.loaded ? '없는 대회입니다.' : '대회를 불러오는 중입니다.'} <a href="#contests">대회 목록</a></div>`; return; }
     const st = cstate(c), pids = pidsOf(c);
-    const showP = C.admin || (st === 'done') || (st === 'run' && entered(c)) || (st === 'cancel' && pids.length);
+    const showP = C.admin || (st === 'done') || (st === 'run' && (c.preview || entered(c))) || (st === 'cancel' && pids.length);
     let myE = ((C.data.cres.find((r) => r.id === C.uid) || {}).c || {})[c.id] || {};
-    if (C.mode === 'server') {
-      myE = {};
-      A.db().subs.filter((x) => x.at >= c.start && x.at < c.end && pids.includes(x.pid)).forEach((x) => { const e = (myE[x.pid] = myE[x.pid] || {}); if (e.ac != null) return; if (x.v === 'AC') e.ac = x.at - c.start; else e.wa = (e.wa || 0) + 1; });
-    }
+    if (C.mode === 'server') myE = myCells(c);
     const k = SC(c);
     A.view.innerHTML = `<p class="small"><a href="#contests">← 대회 목록</a></p>
       <section class="panel chead"><div><span class="cst ${st}">${CS[st]}</span><h1 class="ptitle">${esc(c.title)}</h1><p class="small muted">${A.fmtTime(c.start)} ~ ${A.fmtTime(c.end)}</p><p class="small">${esc(SCDESC(c))}</p>${c.desc ? `<div class="stmt">${A.renderStmt(c.desc)}</div>` : ''}</div>
         <div class="clock"><span class="small muted" id="clab">${st === 'soon' ? '시작까지' : st === 'run' ? '남은 시간' : st === 'cancel' ? '취소된 대회입니다' : '대회가 끝났습니다'}</span><b id="cclk">${st === 'soon' || st === 'run' ? dur((st === 'soon' ? c.start : c.end) - Date.now()) : ''}</b></div></section>
       <div class="cols" style="margin-top:20px"><div style="display:grid;gap:20px;align-content:start"><section class="panel"><div class="ph"><h2>문제</h2>${st === 'run' ? '<span class="small muted">여기서 들어간 문제의 제출이 대회 기록에 들어갑니다</span>' : st === 'soon' && C.admin ? '<span class="small muted">관리자에게만 보입니다</span>' : ''}</div>
-        ${showP ? `<table><tbody>${pids.map((pid, i) => { const p = A.byId(pid); const x = myE[pid] || {}; return `<tr><td class="n"><b>${LET(i)}</b></td><td>${p ? A.badge(p.lv) : ''}</td><td><a href="#p-${pid}" data-cp="${pid}">${p ? A.inline(strip(p.title)) : pid + '번'}</a></td>${k.type === 'score' ? `<td class="small muted">${k.pts[i] != null ? k.pts[i] : 100}점</td>` : ''}<td class="small">${x.ac != null ? '<span class="st AC">맞힘</span>' : x.wa ? `<span class="st WA">${x.wa}번 틀림</span>` : ''}</td></tr>`; }).join('')}</tbody></table>` : `<div class="empty">${st === 'run' ? '대회에 입장하면 문제가 보입니다.' : '대회가 시작되면 문제가 공개됩니다.'}${c.n ? ` (${c.n}문제)` : ''}</div>`}
-      </section><section class="panel" id="cqa"><p class="muted small">공지와 질문을 불러오는 중…</p></section></div>
-      <aside class="panel"><div class="ph"><h2>순위표</h2></div>${board(c)}</aside></div>${adminPanel(c)}`;
-    A.view.querySelectorAll('[data-cp]').forEach((a) => a.addEventListener('click', () => { if (cstate(c) === 'run' || sessionStorage.getItem('moj-prev') === c.id) sessionStorage.setItem('moj-contest', c.id); else sessionStorage.removeItem('moj-contest'); }));
+        ${showP ? `<table class="cplist"><tbody>${pids.map((pid, i) => { const p = A.byId(pid); const x = myE[pid] || {}; return `<tr><td class="n"><b>${LET(i)}</b></td><td>${p ? A.badge(p.lv) : ''}</td><td><a href="#p-${pid}" data-cp="${pid}">${p ? A.inline(strip(p.title)) : pid + '번'}</a></td>${k.type === 'score' ? `<td class="small muted">${k.pts[i] != null ? k.pts[i] : 100}점</td>` : ''}<td class="small">${x.ac != null ? '<span class="st AC">맞힘</span>' : x.wa ? `<span class="st WA">${x.wa}번 틀림</span>` : ''}</td></tr>`; }).join('')}</tbody></table>` : `<div class="empty">${st === 'run' ? '대회에 입장하면 문제가 보입니다.' : '대회가 시작되면 문제가 공개됩니다.'}${c.n ? ` (${c.n}문제)` : ''}</div>`}
+      </section><section class="panel"><div class="ph"><h2>순위표</h2></div>${board(c)}</section></div>
+      <aside class="panel" id="cqa"><p class="muted small">공지와 질문을 불러오는 중…</p></aside></div>${adminPanel(c)}`;
+    A.view.querySelectorAll('[data-cp]').forEach((a) => a.addEventListener('click', () => { if (cstate(c) === 'run') sessionStorage.setItem('moj-contest', c.id); else sessionStorage.removeItem('moj-contest'); }));
     bindAdmin(c);
     if (C.mode === 'server' && (st === 'soon' || st === 'run')) {
       const h = A.view.querySelector('.chead > div'), w = document.createElement('div'); w.className = 'row'; w.style.marginTop = '12px';
       if (C.admin) w.innerHTML = `<span class="chip">관리자</span><span class="small muted">입장하지 않아도 모든 문제를 볼 수 있습니다 · 참가자 ${entrants(c)}명</span>`;
-      else if (entered(c)) w.innerHTML = `<span class="chip on">입장 완료</span><span class="small muted">참가자 ${entrants(c)}명${st === 'soon' ? ' · 시작하면 문제가 열립니다' : ''}</span>`;
+      else if (c.preview || entered(c)) w.innerHTML = `<span class="chip on">입장 완료</span><span class="small muted">참가자 ${entrants(c) + (c.preview ? 1 : 0)}명${st === 'soon' ? ' · 시작하면 문제가 열립니다' : ''}</span>`;
       else if (!myUid()) w.innerHTML = `<a class="btn pri" href="#login">로그인하고 입장하기</a><span class="small muted">참가자 ${entrants(c)}명</span>`;
       else {
         w.innerHTML = `<button class="btn pri" type="button" id="cjoin">대회 입장</button><span class="small muted">참가자 ${entrants(c)}명 · 입장한 사람만 문제를 보고 순위표에 오릅니다</span>`;
@@ -473,7 +491,7 @@ window.MOJExt = (() => {
     }
     if (C.admin && pids.length && cstate(c) !== 'run') {
       const b = document.createElement('button'); b.className = 'btn sm'; b.textContent = '참가자 화면 미리보기'; b.style.marginTop = '10px';
-      b.addEventListener('click', () => { sessionStorage.setItem('moj-prev', c.id); sessionStorage.setItem('moj-contest', c.id); location.hash = '#p-' + pids[0]; });
+      b.addEventListener('click', () => { sessionStorage.setItem('moj-prev', JSON.stringify({ id: c.id, at: Date.now() })); sessionStorage.setItem('moj-contest', c.id); A.route(); });
       const h = A.view.querySelector('.chead > div'); if (h) h.appendChild(b);
     }
     drawQA(c);
@@ -489,62 +507,78 @@ window.MOJExt = (() => {
   /* 대회 화면 격리: 진행 중인 대회의 문제를 풀 때는 사이트 메뉴를 숨기고 대회 막대만 보인다 */
   const AR = { key: '', c: null, raw: null, at: 0 };
   function arenaContest() {
-    const h = location.hash, prev = sessionStorage.getItem('moj-prev');
-    const ok = (c) => c && ((cstate(c) === 'run' && (entered(c) || C.admin)) || (C.admin && prev === c.id));
-    let m = h.match(/^#contest-(\d+)$/);
-    if (m) { const c = C.data.contests.find((x) => x.id === m[1]); return ok(c) ? { c, pid: 0 } : null; }
-    m = h.match(/^#p-(\d+)$/);
-    const cid = sessionStorage.getItem('moj-contest');
-    if (m && cid) { const c = C.data.contests.find((x) => x.id === cid); if (ok(c) && pidsOf(c).includes(+m[1])) return { c, pid: +m[1] }; }
-    return null;
+    const ok = (c) => c && (c.preview || (cstate(c) === 'run' && (entered(c) || C.admin)));
+    let m = location.hash.match(/^#contest-(\d+)$/);
+    if (m) { const c = contestOf(m[1]); return ok(c) ? { c, pid: 0 } : null; }
+    m = location.hash.match(/^#p-(\d+)$/);
+    if (!m) return null;
+    /* 진행 중인 대회의 문제는 어느 길로 열어도 대회 화면으로 본다 */
+    const cs = [sessionStorage.getItem('moj-contest')].concat(C.data.contests.map((x) => x.id)).filter(Boolean).map(contestOf);
+    const c = cs.find((x) => ok(x) && pidsOf(x).includes(+m[1]));
+    return c ? { c, pid: +m[1] } : null;
   }
-  async function arenaBoard(c) {
-    if (Date.now() - AR.at < 20000 && AR.raw && AR.c === c.id) return;
+  async function arenaBoard(c, force) {
+    if (!force && Date.now() - AR.at < 20000 && AR.c === c.id) return;
+    if (AR.c !== c.id) AR.raw = null;
     AR.at = Date.now(); AR.c = c.id;
-    try {
-      if (C.mode === 'server') {
-        const rs = await A.net.contestBoard(c.id); const by = {};
-        rs.forEach((r) => { (by[r.handle] = by[r.handle] || {})[r.pid] = { ac: r.ac_ms == null ? null : +r.ac_ms, wa: r.wa }; });
-        AR.raw = Object.entries(by).map(([h, e]) => ({ nick: h, me: A.net.me && A.net.me.handle === h, e }));
-      } else AR.raw = C.data.cres.map((r) => ({ nick: r.nick || '익명', me: r.id === C.uid, e: (r.c || {})[c.id] || {} }));
-    } catch (e) { AR.raw = AR.raw || []; }
+    try { AR.raw = await boardRaw(c); } catch (e) { AR.raw = AR.raw || []; }
     drawArenaInfo(c);
   }
   function drawArenaInfo(c) {
     const bar = document.getElementById('arena'); if (!bar || !AR.raw) return;
-    const { rows } = rank(c, AR.raw, C.admin), me = rows.find((r) => r.me), pids = pidsOf(c);
-    const mine = me ? me.cells : [];
+    const { rows, k } = rank(c, AR.raw, C.admin), me = rows.find((r) => r.me), mine = me ? me.cells : [];
     bar.querySelectorAll('[data-at]').forEach((a) => { const x = mine[+a.dataset.at] || {}; a.classList.toggle('ok', x.ac != null); a.classList.toggle('no', x.ac == null && !!x.wa); });
-    const r = bar.querySelector('#arank'); if (r) r.textContent = me ? `${me.rank}위 / ${rows.length}명 · ${me.solved}문제` : `순위 없음 · ${rows.length}명 참가`;
-    const b = bar.querySelector('#aboard'); if (b && !b.hidden) b.innerHTML = boardHtml(c, AR.raw);
-    void pids;
+    const r = bar.querySelector('#arank'); if (r) r.innerHTML = me ? `<b>${me.rank}위</b> / ${rows.length}명` : `${rows.length}명 참가`;
+    const b = document.getElementById('aboard'); if (b && !b.hidden) b.querySelector('.abody').innerHTML = boardHtml(c, AR.raw);
+    /* 문제 옆의 작은 순위표: 상위 5명과 나 */
+    const s = document.getElementById('amini');
+    if (s) {
+      const top = rows.slice(0, 5); if (me && !top.includes(me)) top.push(me);
+      s.innerHTML = `<div class="ph"><h2>순위</h2><button class="linkbtn small" type="button" data-full>전체 보기</button></div>${top.length ? `<table class="mini"><tbody>${top.map((x) => `<tr class="${x.me ? 'mine' : ''}"><td>${x.rank}</td><td>${esc(x.nick)}</td><td><b>${k.type === 'score' ? x.score + '점' : x.solved + '문제'}</b></td><td class="muted">${x.pen}</td></tr>`).join('')}</tbody></table>` : '<p class="small muted" style="margin:0">아직 참가 기록이 없습니다.</p>'}`;
+      s.querySelector('[data-full]').addEventListener('click', () => openBoard(c));
+    }
   }
+  function closeBoard() { const b = document.getElementById('aboard'); if (b) b.remove(); }
+  function openBoard(c) {
+    closeBoard();
+    const b = document.createElement('div'); b.id = 'aboard'; b.setAttribute('role', 'dialog'); b.setAttribute('aria-label', '순위표');
+    b.innerHTML = `<div class="panel"><div class="ph"><h2>순위표</h2><button class="btn sm" type="button" data-x>닫기</button></div><div class="abody"><p class="muted small">불러오는 중…</p></div></div>`;
+    b.addEventListener('click', (e) => { if (e.target === b || e.target.closest('[data-x]')) closeBoard(); });
+    document.body.appendChild(b); b.querySelector('[data-x]').focus();
+    drawArenaInfo(c); arenaBoard(c, true);
+  }
+  addEventListener('keydown', (e) => { if (e.key === 'Escape') closeBoard(); });
+  function leaveArena() { sessionStorage.removeItem('moj-contest'); sessionStorage.removeItem('moj-prev'); }
   function applyArena() {
     const a = arenaContest(), body = document.body;
     let bar = document.getElementById('arena');
-    if (!a) { body.classList.remove('arena'); if (bar) bar.remove(); AR.key = ''; return; }
-    const { c, pid } = a, pids = pidsOf(c), key = c.id + ':' + pid;
+    if (!a) { body.classList.remove('arena'); if (bar) bar.remove(); closeBoard(); AR.key = ''; return; }
+    const { c, pid } = a, pids = pidsOf(c), key = c.id + ':' + pid + ':' + c.start;
     body.classList.add('arena');
     if (AR.key !== key || !bar) {
-      AR.key = key;
-      if (!bar) { bar = document.createElement('div'); bar.id = 'arena'; document.body.insertBefore(bar, document.body.firstChild); }
-      const prev = cstate(c) !== 'run';
-      bar.innerHTML = `<div class="ain"><div class="atop"><b class="at">${esc(c.title)}${prev ? ' <span class="small">(관리자 미리보기)</span>' : ''}</b>
-        <span class="aclk"><span class="small">남은 시간</span> <b id="aclk">${dur(c.end - Date.now())}</b></span>
-        <span class="arank" id="arank">순위 불러오는 중…</span>
-        <button class="btn sm" id="abtn" type="button">순위표</button>
-        <a class="btn sm" href="#contest-${esc(c.id)}">대회 메인</a>
-        <button class="btn sm" id="aexit" type="button">나가기</button></div>
-        <nav class="atabs" aria-label="대회 문제">${pids.map((q, i) => `<a href="#p-${q}" data-at="${i}" class="${q === pid ? 'on' : ''}">${LET(i)}</a>`).join('')}</nav>
-        <div id="aboard" class="panel" hidden></div></div>`;
-      bar.querySelector('#abtn').addEventListener('click', () => { const b = bar.querySelector('#aboard'); b.hidden = !b.hidden; if (!b.hidden) { b.innerHTML = AR.raw ? boardHtml(c, AR.raw) : '<p class="muted small">불러오는 중…</p>'; AR.at = 0; arenaBoard(c); } });
-      bar.querySelector('#aexit').addEventListener('click', () => { if (!confirm('대회 화면에서 나갈까요? 대회 중이면 언제든 대회 메뉴에서 다시 들어올 수 있습니다.')) return; sessionStorage.removeItem('moj-contest'); sessionStorage.removeItem('moj-prev'); location.hash = '#contests'; });
-      drawArenaInfo(c);
+      AR.key = key; closeBoard();
+      if (!bar) { bar = document.createElement('div'); bar.id = 'arena'; body.insertBefore(bar, body.firstChild); }
+      bar.innerHTML = `<div class="wrap ain"><b class="at">${esc(c.title)}</b>
+        <div class="ainfo"><span class="arank" id="arank"></span><b class="aclk" id="aclk" title="남은 시간"></b>
+        ${pid ? '<button class="btn sm" id="abtn" type="button">순위표</button>' : ''}<button class="btn sm" id="aexit" type="button">${c.preview ? '미리보기 끝내기' : '나가기'}</button></div>
+        <nav class="atabs" aria-label="대회 문제"><a href="#contest-${esc(c.id)}" class="${pid ? '' : 'on'}">대회 홈</a>${pids.map((q, i) => `<a href="#p-${q}" data-at="${i}" class="${q === pid ? 'on' : ''}">${LET(i)}</a>`).join('')}</nav></div>`;
+      const bt = bar.querySelector('#abtn'); if (bt) bt.addEventListener('click', () => openBoard(c));
+      const ex = bar.querySelector('#aexit');
+      if (c.preview) ex.addEventListener('click', () => { leaveArena(); if (location.hash === '#contest-' + c.id) A.route(); else location.hash = '#contest-' + c.id; });
+      else ex.addEventListener('click', () => { leaveArena(); location.hash = '#contests'; });
     }
-    const k = document.getElementById('aclk'); if (k) k.textContent = dur(c.end - Date.now());
+    const left = c.end - Date.now(), k = document.getElementById('aclk');
+    if (k) { k.textContent = dur(left); k.classList.toggle('last', left < 600000); }
+    if (pid) {
+      const side = A.view.querySelector('.side'), id = A.view.querySelector('.phead .id');
+      if (side && !document.getElementById('amini')) { const s = document.createElement('div'); s.className = 'panel'; s.id = 'amini'; s.innerHTML = '<p class="small muted" style="margin:0">순위를 불러오는 중…</p>'; side.insertBefore(s, side.firstChild); }
+      if (id) id.textContent = LET(pids.indexOf(pid)) + '번';
+    }
+    drawArenaIfNew(c);
     arenaBoard(c);
   }
-  addEventListener('hashchange', () => setTimeout(applyArena, 0));
+  /* 화면을 다시 그린 직후에만 채운다 */
+  function drawArenaIfNew(c) { const s = document.getElementById('amini'), r = document.getElementById('arank'); if (AR.c === c.id && AR.raw && ((s && !s.querySelector('[data-full]')) || (r && !r.textContent))) drawArenaInfo(c); }
   setInterval(() => { try { applyArena(); } catch (e) { /* 다음 틱 */ } }, 1000);
   const liveContestOf = (p) => C.data.contests.find((c) => (cstate(c) === 'run' || cstate(c) === 'soon') && pidsOf(c).includes(p.id));
   function contestBanner(p) {
@@ -554,6 +588,7 @@ window.MOJExt = (() => {
     return `<a class="cbanner" href="#contest-${esc(c.id)}">대회 진행 중 · ${esc(c.title)} · ${LET(pidsOf(c).indexOf(p.id))}번 · 남은 시간 ${dur(c.end - Date.now())}</a>`;
   }
   async function contestSubmit(p, s) {
+    const a = arenaContest(); if (a) setTimeout(() => arenaBoard(a.c, true), 50);
     if (C.mode === 'server') return; /* 서버가 제출 시각으로 직접 센다 */
     const cid = sessionStorage.getItem('moj-contest');
     const c = cid && C.data.contests.find((x) => x.id === cid);
@@ -567,6 +602,57 @@ window.MOJExt = (() => {
     await put('cres', C.uid, body);
   }
 
+  /* ── 그룹 ── */
+  const gErr = (e) => A.toast(e.message);
+  const needServer = () => { if (C.mode === 'server') return false; A.view.innerHTML = '<h1 class="pt">그룹</h1><div class="panel empty">그룹은 온라인 사이트에서 쓸 수 있습니다.</div>'; return true; };
+  const gForm = (g) => `<div class="ed"><label class="f">이름<input type="text" id="gn" maxlength="30" value="${esc(g ? g.name : '')}" placeholder="예: 수학 동아리"></label>
+      <label class="f">소개 (선택)<input type="text" id="gd" maxlength="200" value="${esc(g ? g.descr : '')}"></label>
+      <label class="row small"><input type="checkbox" id="go1" ${g && g.is_open ? 'checked' : ''}> 공개 그룹 (목록에 보이고 누구나 가입). 끄면 초대 코드로만 들어옵니다</label></div>`;
+  const gRead = () => { const n = document.getElementById('gn').value.trim(); if (!n) { A.toast('그룹 이름을 넣어 주세요.'); return null; } return { nm: n, ds: document.getElementById('gd').value.trim(), op: document.getElementById('go1').checked }; };
+  views.groups = async () => {
+    if (needServer()) return;
+    A.view.innerHTML = `<h1 class="pt">그룹</h1><p class="sub">학교, 동아리, 친구끼리 모여 그룹 안에서 순위를 겨룹니다.</p>
+      ${C.canWrite ? `<div class="gtop"><section class="panel"><div class="ph"><h2>초대 코드로 가입</h2></div><form class="row" id="gjf"><input type="text" id="gc" maxlength="12" placeholder="초대 코드 8자리" aria-label="초대 코드" autocomplete="off"><button class="btn pri" type="submit">가입</button></form></section>
+      <details class="panel"><summary><b>그룹 만들기</b></summary><div style="margin-top:14px">${gForm(null)}<div class="row" style="margin-top:14px"><button class="btn pri" id="gmk" type="button">만들기</button></div></div></details></div>`
+      : '<div class="panel" style="margin-bottom:20px"><a href="#login">로그인</a>하면 그룹을 만들거나 가입할 수 있습니다.</div>'}
+      <div id="glist"><p class="muted">불러오는 중…</p></div>`;
+    const f = document.getElementById('gjf');
+    if (f) f.addEventListener('submit', async (e) => { e.preventDefault(); const c = document.getElementById('gc').value.trim(); if (!c) { A.toast('초대 코드를 넣어 주세요.'); return; } try { const id = await A.net.group('group_join_code', { c }); A.toast('가입했습니다.'); location.hash = '#group-' + id; } catch (er) { gErr(er); } });
+    const mk = document.getElementById('gmk');
+    if (mk) mk.addEventListener('click', async () => { const v = gRead(); if (!v) return; mk.disabled = true; try { location.hash = '#group-' + (await A.net.group('group_create', v)); } catch (er) { gErr(er); mk.disabled = false; } });
+    let gs; try { gs = await A.net.group('group_list'); } catch (e) { gs = e; }
+    const box = document.getElementById('glist'); if (!box) return;
+    if (gs instanceof Error) { box.innerHTML = `<div class="panel empty">${esc(gs.message)}</div>`; return; }
+    const card = (g) => `<a class="panel crow" href="#group-${g.id}"><span class="cst ${g.is_open ? 'soon' : ''}">${g.is_open ? '공개' : '비공개'}</span><b>${esc(g.name)}</b><span class="small muted">${g.n}명 · 그룹장 ${esc(g.owner)}${g.descr ? ' · ' + esc(g.descr) : ''}</span></a>`;
+    const my = gs.filter((g) => g.joined), ot = gs.filter((g) => !g.joined);
+    box.innerHTML = `<h2 class="gh">내 그룹</h2><div class="grid">${my.length ? my.map(card).join('') : '<div class="panel empty">아직 가입한 그룹이 없습니다.</div>'}</div>${ot.length ? `<h2 class="gh">${C.admin ? '다른 그룹' : '공개 그룹'}</h2><div class="grid">${ot.map(card).join('')}</div>` : ''}`;
+  };
+  views.group = async (id) => {
+    if (needServer()) return;
+    const here = () => location.hash === '#group-' + id;
+    A.view.innerHTML = '<p class="muted">불러오는 중…</p>';
+    let g, all; try { [g, all] = await Promise.all([A.net.group('group_view', { g: +id }), A.net.ranking()]); } catch (e) { if (here()) A.view.innerHTML = `<div class="panel empty">${esc(e.message)} <a href="#groups">그룹 목록</a></div>`; return; }
+    if (!here()) return;
+    if (!g) { A.view.innerHTML = '<div class="panel empty">없는 그룹이거나 볼 수 없는 그룹입니다. <a href="#groups">그룹 목록</a></div>'; return; }
+    const hs = new Map(g.members.map((m) => [m.handle, m])), rows = A.rankRows(all.filter((u) => hs.has(u.handle))), own = g.is_owner || C.admin;
+    A.view.innerHTML = `<p class="small"><a href="#groups">← 그룹 목록</a></p>
+      <section class="panel chead"><div><span class="cst ${g.is_open ? 'soon' : ''}">${g.is_open ? '공개' : '비공개'}</span><h1 class="ptitle">${esc(g.name)}</h1><p class="small muted">${g.members.length}명 · 그룹장 ${esc(g.owner)}</p>${g.descr ? `<p>${esc(g.descr)}</p>` : ''}</div>
+      <div class="row">${!g.joined && g.is_open && C.canWrite ? '<button class="btn pri" id="gin">가입하기</button>' : ''}${g.joined && !g.is_owner ? '<button class="btn sm del" id="gout">탈퇴</button>' : ''}</div></section>
+      ${g.code ? `<section class="panel gcode"><div><span class="small muted">초대 코드</span><b>${esc(g.code)}</b></div><div class="row"><button class="btn sm" id="gcp">복사</button><button class="btn sm" id="gnc">새 코드로 바꾸기</button></div></section>` : ''}
+      <section class="panel" style="margin-top:20px"><div class="ph"><h2>그룹 랭킹</h2></div><div class="scroll"><table class="stack"><thead><tr><th>순위</th><th>아이디</th><th>티어</th><th>레이팅</th><th>푼 문제</th>${own ? '<th></th>' : ''}</tr></thead><tbody>
+      ${rows.map((x, i) => `<tr class="${A.net.me && A.net.me.handle === x.h ? 'mine' : ''}"><td class="n">${i + 1}</td><td><a href="#u/${encodeURIComponent(x.h)}"><b>${esc(x.h)}</b></a>${x.h === g.owner ? ' <span class="chip">그룹장</span>' : ''}</td><td>${x.chip}</td><td>${x.r.total.toLocaleString()}</td><td>${x.r.solved}</td>${own ? `<td>${x.h === g.owner ? '' : `<button class="btn sm del" data-gk="${esc(x.h)}">내보내기</button>`}</td>` : ''}</tr>`).join('')}</tbody></table></div></section>
+      ${own ? `<details class="panel" style="margin-top:20px"><summary><b>그룹 관리</b></summary><div style="margin-top:14px">${gForm(g)}<div class="row" style="margin-top:14px"><button class="btn pri sm" id="gsv">저장</button><button class="btn sm del" id="gdl">그룹 삭제</button></div></div></details>` : ''}`;
+    const on = (k, fn, arm) => { const b = document.getElementById(k); if (!b) return; const run = async () => { try { await fn(); } catch (e) { gErr(e); } }; if (arm) A.armDelete(b, run); else b.addEventListener('click', run); };
+    const again = () => views.group(id);
+    on('gin', async () => { await A.net.group('group_join', { g: +id }); A.toast('가입했습니다.'); again(); });
+    on('gout', async () => { await A.net.group('group_leave', { g: +id }); A.toast('탈퇴했습니다.'); location.hash = '#groups'; }, true);
+    on('gcp', async () => { try { await navigator.clipboard.writeText(g.code); } catch (e) { throw new Error('복사하지 못했습니다. 코드를 직접 적어 주세요.'); } A.toast('초대 코드를 복사했습니다.'); });
+    on('gnc', async () => { await A.net.group('group_new_code', { g: +id }); A.toast('코드를 바꿨습니다. 예전 코드로는 가입할 수 없습니다.'); again(); });
+    on('gsv', async () => { const v = gRead(); if (!v) return; await A.net.group('group_save', Object.assign({ g: +id }, v)); A.toast('저장했습니다.'); again(); });
+    on('gdl', async () => { await A.net.group('group_delete', { g: +id }); A.toast('그룹을 지웠습니다.'); location.hash = '#groups'; }, true);
+    A.view.querySelectorAll('[data-gk]').forEach((b) => A.armDelete(b, async () => { try { await A.net.group('group_kick', { g: +id, h: b.dataset.gk }); again(); } catch (e) { gErr(e); } }));
+  };
+
   return {
     views,
     init(api) { A = api; if (api.online) serverInit(); else { localInit(); connect(); } },
@@ -577,5 +663,7 @@ window.MOJExt = (() => {
     title: (p) => (liveContestOf(p) ? strip(p.title) : p.title),
     onSubmit(p, s) { contestSubmit(p, s); },
     isAdmin: () => C.admin,
+    arena: applyArena,
+    inArena: () => !!arenaContest(),
   };
 })();

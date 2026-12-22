@@ -241,14 +241,16 @@
   function route(keep) {
     const h = (location.hash || '#home').slice(1);
     if (h.startsWith('u/')) { drawMe(); if (keep !== true) window.scrollTo(0, 0); viewUser(decodeURIComponent(h.slice(2))); return; }
+    if (window.MOJExt && MOJExt.arena) MOJExt.arena();
     const [name, arg] = [h.replace(/-\d+$/, ''), (h.match(/-(\d+)$/) || [])[1]];
-    document.querySelectorAll('nav a').forEach((a) => a.classList.toggle('on', a.dataset.nav === name || (name === 'p' && a.dataset.nav === 'problems') || (name === 'book' && a.dataset.nav === 'books') || (name === 'edit' && a.dataset.nav === 'new') || ((name === 'post' || name === 'write') && a.dataset.nav === 'board') || (name === 'contest' && a.dataset.nav === 'contests')));
+    document.querySelectorAll('header nav a').forEach((a) => a.classList.toggle('on', a.dataset.nav === name || (name === 'p' && a.dataset.nav === 'problems') || (name === 'book' && a.dataset.nav === 'books') || (name === 'edit' && a.dataset.nav === 'new') || ((name === 'post' || name === 'write') && a.dataset.nav === 'board') || (name === 'contest' && a.dataset.nav === 'contests') || (name === 'group' && a.dataset.nav === 'groups')));
     drawMe();
     if (keep !== true) window.scrollTo(0, 0);
     const EV = (window.MOJExt && MOJExt.views) || {};
     if (EV[name]) { EV[name](arg); return; }
     const V = { home: viewHome, problems: viewProblems, p: () => viewProblem(arg), status: viewStatus, wrong: viewWrong, rank: viewRank, books: viewBooks, book: () => viewBook(arg), bookedit: () => viewBookEdit(arg), tiers: viewTiers, profile: viewProfile, new: () => viewEdit(null), edit: () => viewEdit(arg), data: viewData, login: viewLogin, review: viewReview, account: viewAccount, sync: viewSync };
     (V[name] || viewHome)();
+    if (name === 'p' && window.MOJExt && MOJExt.arena) MOJExt.arena();
     /* 좁은 화면에서는 잔디를 최근 날짜 쪽으로 넘겨 둔다 */
     document.querySelectorAll('.grass').forEach((g) => { const sc = g.parentElement; sc.scrollLeft = sc.scrollWidth; });
   }
@@ -455,7 +457,8 @@
       return f;
     });
     function drawMine() {
-      const ss = subsOf(p.id).slice().reverse();
+      const arena = window.MOJExt && MOJExt.inArena && MOJExt.inArena();
+      const ss = subsOf(p.id).filter((s) => !(arena && s.ans && s.ans.auto)).reverse();
       document.getElementById('mine').innerHTML = ss.length ? `<table><tbody>${ss.slice(0, 10).map((s) => `<tr><td><span class="st ${s.v}">${VERDICT[s.v]}</span><br><span class="small muted">${fmtTime(s.at)}</span></td><td>${ansHtml(s.ans)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted small" style="margin:0">아직 제출하지 않았습니다.</p>';
     }
     function drawSol() {
@@ -778,13 +781,14 @@
   /* ───────── 랭킹 ───────── */
   /* 다른 회원의 기록으로 레이팅을 계산할 때 쓰는 가짜 저장소 */
   const fakeDb = (subs, nvotes, prof) => ({ problems: db.problems, subs, votes: Object.fromEntries(Array.from({ length: nvotes || 0 }, (_, i) => [i, 1])), profile: prof, books: db.books });
+  const rankRows = (rows) => rows.map((u) => { const d = fakeDb((u.solved || []).map((pid) => ({ pid, v: 'AC', at: 0 })), +u.votes, {}); const rr = S.rating(d), t = S.userTier(rr.total); return { h: u.handle, r: rr, t, chip: tierChip(t.lv) }; })
+    .sort((a, b) => b.r.total - a.r.total || b.r.solved - a.r.solved || a.h.localeCompare(b.h));
   function viewRank() {
     if (ONLINE) {
       view.innerHTML = '<h1 class="pt">랭킹</h1><p class="sub">레이팅 순입니다. 레이팅은 푼 문제 상위 200개의 난이도 합에 해결 수, 클래스, 난이도 기여 보너스를 더한 값입니다.</p><div class="panel" id="rkbox"><p class="muted">불러오는 중…</p></div>';
       N.ranking().then((rows) => {
         const box = document.getElementById('rkbox'); if (!box) return;
-        const list = rows.map((u) => { const d = fakeDb((u.solved || []).map((pid) => ({ pid, v: 'AC', at: 0 })), +u.votes, {}); const rr = S.rating(d); return { h: u.handle, r: rr, t: S.userTier(rr.total) }; })
-          .sort((a, b) => b.r.total - a.r.total || b.r.solved - a.r.solved || a.h.localeCompare(b.h));
+        const list = rankRows(rows);
         box.innerHTML = `<div class="scroll"><table class="stack"><thead><tr><th>순위</th><th>아이디</th><th>티어</th><th>레이팅</th><th>클래스</th><th>푼 문제</th></tr></thead><tbody>${list.map((x, i) => `<tr${N.me && N.me.handle === x.h ? ' class="mine"' : ''}><td class="n">${i + 1}</td><td><a href="#u/${encodeURIComponent(x.h)}"><b>${esc(x.h)}</b></a></td><td>${tierChip(x.t.lv)}</td><td>${x.r.total.toLocaleString()}</td><td>${x.r.cls || '–'}</td><td>${x.r.solved}</td></tr>`).join('')}</tbody></table></div>`;
       }).catch((e) => { const box = document.getElementById('rkbox'); if (box) box.innerHTML = `<p class="muted">${esc(e.message)}</p>`; });
       return;
@@ -1206,7 +1210,7 @@
 
   /* 예시 문제의 채점 옵션 자리 맞추기 */
   db.problems.forEach((p) => { if (p.opt) { p[p.type] = Object.assign({}, p.opt); if (p.type === 'form') p.expr = Object.assign({}, p.opt); } });
-  const API = { inline, db: () => db, save, byId, toast, route, renderStmt, fmtTime, badge, armDelete: armDelete2, upsertLive, solvedSet, M, view, net: N, online: ONLINE, reload };
+  const API = { inline, db: () => db, save, byId, toast, route, renderStmt, fmtTime, badge, armDelete: armDelete2, upsertLive, solvedSet, M, view, net: N, online: ONLINE, reload, rankRows };
   if (ONLINE) {
     view.innerHTML = '<div class="panel empty">서버에서 문제를 불러오는 중…</div>';
     (async () => {

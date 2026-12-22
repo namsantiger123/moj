@@ -110,18 +110,34 @@ table.sb td.fz{background:light-dark(#EEF0F6,#22252E);color:var(--mute)}
 
 .pinfo{width:100%;border-collapse:collapse;margin:14px 0 18px;border:1px solid var(--line);font-size:15px}.pinfo th{background:var(--soft,#f4f4f2);font-weight:700;padding:10px 12px;border:1px solid var(--line);text-align:center}.pinfo td{padding:12px;border:1px solid var(--line);text-align:center;white-space:nowrap}.pinfo td:last-child{white-space:normal}.pinfo .chip{margin:2px}
 
-body.arena>header,body.arena .cbanner{display:none}
-body.arena #sol,body.arena .pinfo,body.arena .side>.panel:not(:has(#mine)){display:none}
-#arena{position:sticky;top:0;z-index:50;background:var(--navy);color:#fff;box-shadow:0 2px 8px rgba(0,0,0,.15)}
-#arena .ain{max-width:1200px;margin:0 auto;padding:10px 20px 0}
-#arena .atop{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}
-#arena .at{font-size:17px;margin-right:auto}
-#arena .aclk b{font-size:20px;font-variant-numeric:tabular-nums}
-#arena .arank{font-size:14px;opacity:.9}
-#arena .btn{background:transparent;color:#fff;border-color:rgba(255,255,255,.45)}
-#arena .atabs{display:flex;gap:6px;margin-top:10px;overflow-x:auto}
-#arena .atabs a{min-width:44px;text-align:center;padding:8px 0;border-radius:8px 8px 0 0;color:#fff;text-decoration:none;font-weight:600;background:rgba(255,255,255,.08)}
-#arena .atabs a.on{background:var(--bg,#f4f1ea);color:var(--navy)}
-#arena .atabs a.ok{box-shadow:inset 0 -3px 0 #3fb950}
-#arena .atabs a.no{box-shadow:inset 0 -3px 0 #f85149}
-#arena #aboard{color:var(--ink,#111);margin:10px 0;max-height:50vh;overflow:auto}
+/* 대회 전용 화면 */
+body.arena>header,body.arena .cbanner,body.arena #sol,body.arena .pinfo,body.arena .side>.panel:not(:has(#mine)):not(#amini),body.arena #view>p:first-child,body.arena .chead .clock{display:none}
+#arena{position:sticky;top:0;z-index:50;background:var(--navy);color:#EEF0F4;box-shadow:0 2px 0 var(--ac)}
+#arena .ain{display:flex;flex-wrap:wrap;align-items:center;gap:0 20px;padding-top:10px}
+#arena .at{font-size:18px;flex:1 1 auto;min-width:0}
+#arena .ainfo{display:flex;align-items:center;gap:14px}
+#arena .aclk{font-size:24px;font-variant-numeric:tabular-nums}
+#arena .aclk.last{color:#FFB199}
+#arena .arank{font-size:15px}
+#arena .btn{background:transparent;color:#EEF0F4;border-color:rgba(255,255,255,.4)}
+#arena .atabs{display:flex;flex:1 0 100%;gap:2px;margin-top:8px;overflow-x:auto;padding:0}
+#arena .atabs a{position:relative;min-width:48px;text-align:center;padding:10px 14px;color:#C9D0DD;text-decoration:none;font-weight:600;white-space:nowrap;border:0;border-radius:8px 8px 0 0}
+#arena .atabs a:hover{color:#fff;background:rgba(255,255,255,.08)}
+#arena .atabs a.on{background:var(--bg);color:var(--ink)}
+#arena .atabs a.ok::after,#arena .atabs a.no::after{position:absolute;top:4px;right:6px;font-size:11px;line-height:1}
+#arena .atabs a.ok::after{content:'✓';color:#3FB950}
+#arena .atabs a.no::after{content:'✗';color:#F0716A}
+#aboard{position:fixed;inset:0;z-index:60;background:rgba(10,14,22,.55);display:grid;place-items:center;padding:20px}
+#aboard>.panel{width:min(920px,100%);max-height:80vh;overflow:auto}
+table.mini td{padding:7px 4px;font-size:14px}table.mini td:nth-child(2){width:100%;overflow-wrap:anywhere}table.mini td:nth-child(3){white-space:nowrap}
+table.mini tr.mine td{color:var(--ac);font-weight:700}
+.cplist td:nth-child(1){width:44px}.cplist td:nth-child(2){width:84px}.cplist td:last-child{text-align:right;white-space:nowrap}
+@media(max-width:600px){#arena .at{flex-basis:100%;font-size:16px}#arena .ainfo{width:100%;gap:10px}#arena .aclk{margin-left:auto;font-size:21px}#arena .atabs a{min-width:42px;padding:9px 10px}}
+
+/* 그룹 */
+.gtop{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:start}
+.gtop input[type=text]{flex:1;min-width:0}
+@media(max-width:800px){.gtop{grid-template-columns:minmax(0,1fr)}}
+.gh{font-size:19px;margin:28px 0 12px}
+.gcode{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-top:20px}
+.gcode b{display:block;font-size:26px;letter-spacing:.12em;font-variant-numeric:tabular-nums}
