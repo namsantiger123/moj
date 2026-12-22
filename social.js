@@ -458,7 +458,8 @@ window.MOJExt = (() => {
     bindAdmin(c);
     if (C.mode === 'server' && (st === 'soon' || st === 'run')) {
       const h = A.view.querySelector('.chead > div'), w = document.createElement('div'); w.className = 'row'; w.style.marginTop = '12px';
-      if (entered(c)) w.innerHTML = `<span class="chip on">입장 완료</span><span class="small muted">참가자 ${entrants(c)}명${st === 'soon' ? ' · 시작하면 문제가 열립니다' : ''}</span>`;
+      if (C.admin) w.innerHTML = `<span class="chip">관리자</span><span class="small muted">입장하지 않아도 모든 문제를 볼 수 있습니다 · 참가자 ${entrants(c)}명</span>`;
+      else if (entered(c)) w.innerHTML = `<span class="chip on">입장 완료</span><span class="small muted">참가자 ${entrants(c)}명${st === 'soon' ? ' · 시작하면 문제가 열립니다' : ''}</span>`;
       else if (!myUid()) w.innerHTML = `<a class="btn pri" href="#login">로그인하고 입장하기</a><span class="small muted">참가자 ${entrants(c)}명</span>`;
       else {
         w.innerHTML = `<button class="btn pri" type="button" id="cjoin">대회 입장</button><span class="small muted">참가자 ${entrants(c)}명 · 입장한 사람만 문제를 보고 순위표에 오릅니다</span>`;
