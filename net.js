@@ -245,6 +245,7 @@ window.MOJNet = (() => {
     if (error) throw new Error(fail(error, '그룹 요청을 처리하지 못했습니다.' + (isAdmin() && error.message ? ' (' + error.message + ')' : '')));
     return data;
   };
+  N.groupWatch = (g, cb) => { const ch = sb.channel('gchat-' + g + '-' + Date.now()).on('postgres_changes', { event: '*', schema: 'public', table: 'group_msgs', filter: 'gid=eq.' + g }, cb).subscribe(); return () => sb.removeChannel(ch); };
   N.entries = async () => { const r = await sb.from('contest_entries').select('cid,uid'); return r.error ? null : r.data || []; };
   N.enter = async (cid) => must(sb.from('contest_entries').insert({ cid }), '대회에 입장하지 못했습니다.');
   N.contestPids = async () => {

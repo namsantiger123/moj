@@ -629,7 +629,7 @@ window.MOJExt = (() => {
     let gs; try { gs = await G('group_list'); } catch (e) { gs = e; }
     const box = document.getElementById('glist'); if (!box) return;
     if (gs instanceof Error) { box.innerHTML = `<div class="panel empty">${esc(gs.message)}</div>`; return; }
-    const card = (g) => `<a class="panel gcard" href="#group-${g.id}"><b>${esc(g.name)}</b><p>${esc(g.descr) || '<span class="muted">소개가 없습니다.</span>'}</p><span class="small muted">${g.n}명 · 그룹장 ${esc(g.owner)}${g.is_open ? '' : ' · 초대 전용'}</span></a>`;
+    const card = (g) => `<a class="panel gcard" href="#group-${g.id}"><b>${esc(g.name)}${g.joined && g.last_msg > lastRead(g.id) ? ' <span class="cst run">새 메시지</span>' : ''}</b><p>${esc(g.descr) || '<span class="muted">소개가 없습니다.</span>'}</p><span class="small muted">${g.n}명 · 그룹장 ${esc(g.owner)}${g.is_open ? '' : ' · 초대 전용'}</span></a>`;
     const my = gs.filter((g) => g.joined), ot = gs.filter((g) => !g.joined);
     box.innerHTML = `<h2 class="gh">내 그룹</h2>${my.length ? `<div class="ggrid">${my.map(card).join('')}</div>` : '<div class="panel empty">아직 가입한 그룹이 없습니다. 초대 코드가 있으면 바로 들어갈 수 있습니다.</div>'}${ot.length ? `<h2 class="gh">${C.admin ? '다른 그룹' : '공개 그룹'}</h2><div class="ggrid">${ot.map(card).join('')}</div>` : ''}`;
   };
@@ -677,6 +677,68 @@ window.MOJExt = (() => {
     });
   }
 
+  /* ── 그룹 채팅 ── */
+  const gTab = {};
+  const readKey = (g) => 'moj-gread-' + C.uid + '-' + g;
+  const lastRead = (g) => { try { return +localStorage.getItem(readKey(g)) || 0; } catch (e) { return 0; } };
+  const setRead = (g, id) => { try { if (id > lastRead(g)) localStorage.setItem(readKey(g), id); } catch (e) { /* 저장 불가 */ } };
+  /* 본문: 수식, #문제번호, 주소를 살린다 */
+  const chatText = (t) => t.split(/(\$[^$\n]+\$|https?:\/\/[^\s<>"']+|#\d{4,6}(?!\d))/).map((x) => {
+    if (/^https?:\/\//.test(x)) return `<a href="${esc(x)}" target="_blank" rel="noopener noreferrer">${esc(x)}</a>`;
+    const p = /^#\d+$/.test(x) && A.byId(+x.slice(1));
+    return p ? `<a class="cprob" href="#p-${p.id}">${A.badge(p.lv)} ${A.inline(p.title)}</a>` : x.split('\n').map(A.inline).join('<br>');
+  }).join('');
+  let chatOff = null;
+  function chatPane(gid, first, isOwner, onUnread) {
+    if (chatOff) chatOff();
+    const me = A.net.me && A.net.me.handle, box = document.getElementById('gchat'), S = { ms: first, more: first.length === 50, busy: false };
+    box.innerHTML = `<div class="clog" role="log" aria-label="그룹 채팅" tabindex="0"></div><button class="btn sm cnew" type="button" hidden>새 메시지 보기</button>
+      <form class="csend"><textarea rows="1" maxlength="1000" placeholder="메시지 보내기" aria-label="메시지"></textarea><button class="btn pri" type="submit">보내기</button></form><p class="small muted chint">$수식$과 #문제번호를 쓸 수 있습니다.</p>`;
+    const log = box.querySelector('.clog'), nw = box.querySelector('.cnew'), ta = box.querySelector('textarea'), go = box.querySelector('.csend button');
+    const open = () => !box.hidden && !document.hidden, top = () => (S.ms.length ? S.ms[S.ms.length - 1].id : 0), atEnd = () => log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+    const unread = () => { if (open() && atEnd()) setRead(gid, top()); const r = lastRead(gid); onUnread(S.ms.filter((m) => m.id > r && m.by !== me && !m.gone).length); };
+    const day = (t) => { const d = new Date(t); return `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일`; }, hm = (t) => { const d = new Date(t); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+    const draw = (end) => {
+      const keep = end || atEnd(), y = log.scrollHeight - log.scrollTop;
+      let pv = null;
+      log.innerHTML = (S.more ? '<button class="btn sm cmore" type="button">이전 메시지 보기</button>' : '') + (S.ms.length ? S.ms.map((m) => {
+        const nd = !pv || day(pv.at) !== day(m.at), same = !nd && pv.by === m.by && m.at - pv.at < 300000, my = m.by === me; pv = m;
+        return `${nd ? `<div class="cday"><span>${day(m.at)}</span></div>` : ''}<div class="cm${my ? ' my' : ''}${same ? ' same' : ''}">${same || my ? '' : `<a class="cby" href="#u/${encodeURIComponent(m.by)}">${esc(m.by)}</a>`}<div class="cl"><div class="cb${m.gone ? ' gone' : ''}">${m.gone ? '지운 메시지입니다' : chatText(m.body)}</div><span class="ct">${hm(m.at)}${!m.gone && (my || isOwner) ? `<button class="linkbtn" type="button" data-cd="${m.id}">지우기</button>` : ''}</span></div></div>`;
+      }).join('') : '<div class="empty">아직 메시지가 없습니다. 첫 인사를 남겨 보세요.</div>');
+      log.scrollTop = keep ? log.scrollHeight : log.scrollHeight - y;
+      if (atEnd()) nw.hidden = true;
+      log.querySelectorAll('[data-cd]').forEach((b) => A.armDelete(b, async () => { try { await G('group_unsay', { g: gid, m: +b.dataset.cd }); await pull(); } catch (e) { A.toast(e.message); } }));
+      const mr = log.querySelector('.cmore'); if (mr) mr.addEventListener('click', async () => { mr.disabled = true; try { const o = await G('group_chat', { g: gid, before: S.ms[0].id }); S.more = o.length === 50; S.ms = o.concat(S.ms); const h = log.scrollHeight; draw(); log.scrollTop = log.scrollHeight - h; } catch (e) { A.toast(e.message); mr.disabled = false; } });
+      unread();
+    };
+    const pull = async (end) => {
+      if (S.busy) { S.again = true; return; } S.busy = true;
+      try {
+        const n = await G('group_chat', { g: gid }), was = top(), old = JSON.stringify(S.ms);
+        S.ms = (n.length === 50 ? S.ms.filter((m) => m.id < n[0].id) : []).concat(n);
+        if (JSON.stringify(S.ms) !== old || end) { const far = !end && !atEnd() && top() > was; draw(end); if (far && open()) nw.hidden = false; }
+      } catch (e) { /* 다음에 다시 */ }
+      S.busy = false; if (S.again) { S.again = false; pull(); }
+    };
+    log.addEventListener('scroll', () => { if (atEnd()) { nw.hidden = true; unread(); } });
+    nw.addEventListener('click', () => { log.scrollTop = log.scrollHeight; });
+    const grow = () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight + 2, 140) + 'px'; };
+    ta.addEventListener('input', grow);
+    const touch = matchMedia('(pointer:coarse)').matches;
+    ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229 && !touch) { e.preventDefault(); box.querySelector('form').requestSubmit(); } });
+    box.querySelector('form').addEventListener('submit', async (e) => {
+      e.preventDefault(); const b = ta.value.trim(); if (!b || go.disabled) return; go.disabled = true;
+      try { await G('group_say', { g: gid, b }); ta.value = ''; grow(); await pull(true); } catch (er) { A.toast(er.message); }
+      go.disabled = false; ta.focus();
+    });
+    const off = A.net.groupWatch(gid, () => pull()), vis = () => { if (!document.hidden) pull(); };
+    const t = setInterval(() => { if (!document.body.contains(box)) { if (chatOff) chatOff(); } else if (!document.hidden) pull(); }, 10000);
+    document.addEventListener('visibilitychange', vis);
+    chatOff = () => { clearInterval(t); document.removeEventListener('visibilitychange', vis); off(); chatOff = null; };
+    draw(true);
+    return { show: () => { log.scrollTop = log.scrollHeight; unread(); } };
+  }
+
   views.group = async (id) => {
     if (needServer()) return;
     const gid = +id, here = () => location.hash === '#group-' + id;
@@ -690,9 +752,10 @@ window.MOJExt = (() => {
     A.view.innerHTML = `<div data-group="${id}"><p class="small"><a href="#groups">← 그룹 목록</a></p>
       <div class="ghead"><div><h1 class="pt">${esc(g.name)}</h1><p class="sub">${g.descr ? esc(g.descr) + '<br>' : ''}<span class="small">${g.members.length}명 · 그룹장 ${esc(g.owner)}${g.is_open ? '' : ' · 초대 전용'}</span></p></div>
       <div class="row">${!g.joined && g.is_open && C.canWrite ? '<button class="btn pri" id="gin">가입하기</button>' : ''}${own ? '<button class="btn" id="gset">그룹 설정</button>' : ''}${g.joined && !g.is_owner ? '<button class="btn del" id="gout">탈퇴</button>' : ''}</div></div>
-      <div class="cols"><section class="panel"><div class="ph"><h2>미션</h2>${own ? '<button class="btn sm pri" id="mnew">미션 만들기</button>' : ''}</div>
+      <div class="cols"><div class="gmain">${g.joined ? `<div class="gtabs" role="tablist" aria-label="그룹"><button type="button" role="tab" id="gt-m" data-t="m" aria-controls="gmis">미션${live.length ? ` <small>${live.length}</small>` : ''}</button><button type="button" role="tab" id="gt-c" data-t="c" aria-controls="gchat">채팅 <b class="gun" hidden></b></button></div>` : ''}
+      <section class="panel" id="gmis"><div class="ph"><h2>미션</h2>${own ? '<button class="btn sm pri" id="mnew">미션 만들기</button>' : ''}</div>
         ${!ms ? '<div class="empty">그룹에 가입하면 미션을 볼 수 있습니다.</div>' : live.length ? cards(live) : `<div class="empty">진행 중인 미션이 없습니다.${own ? ' 문제를 정해 첫 미션을 만들어 보세요.' : ''}</div>`}
-        ${past.length ? `<details class="mpast"><summary>지난 미션 ${past.length}개</summary>${cards(past)}</details>` : ''}</section>
+        ${past.length ? `<details class="mpast"><summary>지난 미션 ${past.length}개</summary>${cards(past)}</details>` : ''}</section>${g.joined ? '<section class="panel gchat" id="gchat" role="tabpanel" aria-labelledby="gt-c" hidden></section>' : ''}</div>
       <aside class="side">${g.code ? `<div class="panel gcode"><span class="small muted">초대 코드</span><b>${esc(g.code)}</b><button class="btn sm" id="gcp">복사</button></div>` : ''}
         <div class="panel"><div class="ph"><h2>그룹 랭킹</h2></div><table class="mini"><tbody>${rows.map((x, i) => `<tr class="${A.net.me && A.net.me.handle === x.h ? 'mine' : ''}"><td>${i + 1}</td><td><a href="#u/${encodeURIComponent(x.h)}">${esc(x.h)}</a></td><td>${x.chip}</td><td>${x.r.total.toLocaleString()}</td></tr>`).join('')}</tbody></table></div></aside></div></div>`;
     const again = () => views.group(id);
@@ -710,6 +773,13 @@ window.MOJExt = (() => {
       A.armDelete(d.querySelector('[data-gn]'), () => act(async () => { await G('group_new_code', { g: gid }); d.close(); A.toast('코드를 바꿨습니다. 예전 코드로는 가입할 수 없습니다.'); again(); }));
       A.armDelete(d.querySelector('[data-gd]'), () => act(async () => { await G('group_delete', { g: gid }); A.toast('그룹을 지웠습니다.'); location.hash = '#groups'; }));
     }));
+    if (g.joined) {
+      const cb = document.getElementById('gchat'), un = A.view.querySelector('.gun'); let ch = null;
+      const tab = (t) => { gTab[id] = t; document.getElementById('gmis').hidden = t === 'c'; cb.hidden = t !== 'c'; A.view.querySelectorAll('.gtabs button').forEach((b) => b.setAttribute('aria-selected', b.dataset.t === t)); if (t === 'c' && ch) ch.show(); };
+      A.view.querySelectorAll('.gtabs button').forEach((b) => b.addEventListener('click', () => { tab(b.dataset.t); if (b.dataset.t === 'c') b.parentNode.scrollIntoView({ block: 'start' }); }));
+      tab(gTab[id] || 'm');
+      try { const f = await G('group_chat', { g: gid }); if (!document.body.contains(cb)) return; ch = chatPane(gid, f, g.is_owner, (n) => { un.hidden = !n; un.textContent = n >= 50 ? '50+' : n; }); } catch (e) { cb.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+    }
   };
 
   return {
