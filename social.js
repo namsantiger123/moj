@@ -664,6 +664,7 @@ window.MOJExt = (() => {
       const bad = ps.filter((x) => !A.byId(x));
       if (set && !ps.length) throw new Error('문제 번호를 하나 이상 넣어 주세요.');
       if (bad.length) throw new Error('없는 문제 번호입니다: ' + bad.join(', '));
+      const sec = ps.filter(secretPid); if (sec.length) throw new Error('대회가 끝나기 전에는 넣을 수 없는 문제입니다: ' + sec.join(', '));
       if (ps.length > 50) throw new Error('문제는 50개까지 넣을 수 있습니다.');
       await G('group_mission_save', { g: gid, m: m ? m.id : null, t: f.t.value.trim(), ps, nd: set ? 0 : +f.nd.value, lv: set ? 1 : +f.lv.value, du: new Date(f.du.value).toISOString() });
       done();
@@ -745,8 +746,11 @@ window.MOJExt = (() => {
     return { show: () => { log.scrollTop = log.scrollHeight; unread(); } };
   }
 
-  const groupT = (gid, canDel) => ({ key: gid, canDel, load: (before) => G('group_chat', before ? { g: gid, before } : { g: gid }), say: (b) => G('group_say', { g: gid, b }), unsay: (m) => G('group_unsay', { g: gid, m }), watch: (cb) => A.net.chatWatch('group_msgs', 'gid=eq.' + gid, cb) });
-  const dmT = (h) => ({ key: 'dm:' + h, canDel: false, load: (before) => G('dm_chat', before ? { h, before } : { h }), say: (b) => G('dm_say', { h, b }), unsay: (m) => G('dm_unsay', { m }), watch: (cb) => A.net.chatWatch('dms', '', cb) });
+  /* 끝나지 않은 대회의 문제는 채팅으로 보내거나 미션에 넣을 수 없다 */
+  const secretPid = (id) => C.data.contests.some((c) => ['soon', 'run'].includes(cstate(c)) && pidsOf(c).includes(+id));
+  const noSecret = (b) => { const x = (b.match(/#\d{4,6}(?!\d)/g) || []).map((t) => +t.slice(1)).filter(secretPid); if (x.length) throw new Error(`대회가 끝나기 전에는 공유할 수 없는 문제입니다: ${x.join(', ')}번`); return b; };
+  const groupT = (gid, canDel) => ({ key: gid, canDel, load: (before) => G('group_chat', before ? { g: gid, before } : { g: gid }), say: async (b) => G('group_say', { g: gid, b: noSecret(b) }), unsay: (m) => G('group_unsay', { g: gid, m }), watch: (cb) => A.net.chatWatch('group_msgs', 'gid=eq.' + gid, cb) });
+  const dmT = (h) => ({ key: 'dm:' + h, canDel: false, load: (before) => G('dm_chat', before ? { h, before } : { h }), say: async (b) => G('dm_say', { h, b: noSecret(b) }), unsay: (m) => G('dm_unsay', { m }), watch: (cb) => A.net.chatWatch('dms', '', cb) });
   function askMath(done) {
     let mf;
     modal('수식 넣기', '<div class="mslot"></div>', '넣기', async () => { const v = mf.getValue2().replace(/\$/g, '').replace(/\n/g, ' ').trim(); if (!v) throw new Error('수식을 입력해 주세요.'); setTimeout(() => done('$' + v + '$'), 0); }, (d) => {
@@ -757,8 +761,8 @@ window.MOJExt = (() => {
     modal('문제 공유', '<label class="f">번호, 제목, 단원으로 찾기<input type="search" name="q" autocomplete="off"></label><div class="plist" role="list"></div>', '', null, (d) => {
       const q = d.querySelector('[name=q]'), box = d.querySelector('.plist');
       const draw = () => {
-        const t = q.value.trim().toLowerCase(), all = A.db().problems;
-        const ls = (t ? all.filter((p) => String(p.id).startsWith(t) || p.title.toLowerCase().includes(t) || (p.units || []).concat(p.subject || '').some((u) => u.toLowerCase().includes(t))) : A.db().subs.filter((x) => !(x.ans && x.ans.auto)).slice(-40).reverse().map((x) => A.byId(x.pid)).filter((p, i, a) => p && a.indexOf(p) === i)).slice(0, 30);
+        const t = q.value.trim().toLowerCase(), all = A.db().problems.filter((p) => !secretPid(p.id));
+        const ls = (t ? all.filter((p) => String(p.id).startsWith(t) || p.title.toLowerCase().includes(t) || (p.units || []).concat(p.subject || '').some((u) => u.toLowerCase().includes(t))) : A.db().subs.filter((x) => !(x.ans && x.ans.auto)).slice(-40).reverse().map((x) => A.byId(x.pid)).filter((p, i, a) => p && !secretPid(p.id) && a.indexOf(p) === i)).slice(0, 30);
         box.innerHTML = (t ? '' : '<p class="small muted">최근에 제출한 문제</p>') + (ls.length ? ls.map((p) => `<button type="button" data-p="${p.id}">${A.badge(p.lv)}<span>${A.inline(p.title)}</span><small class="muted">${p.id}</small></button>`).join('') : `<p class="muted">${t ? '찾은 문제가 없습니다.' : '아직 없습니다. 위에서 찾아 보세요.'}</p>`);
       };
       box.addEventListener('click', (e) => { const b = e.target.closest('[data-p]'); if (!b) return; d.close(); done(A.byId(+b.dataset.p)); });
@@ -767,13 +771,14 @@ window.MOJExt = (() => {
   }
   /* 문제 화면의 공유 버튼: 친구나 그룹 채팅으로 보낸다 */
   async function shareProblem(p) {
+    if (secretPid(p.id)) { A.toast('대회가 끝나기 전에는 공유할 수 없는 문제입니다.'); return; }
     let f = { friends: [] }, gs = [];
     try { [f, gs] = await Promise.all([G('friend_list').catch(() => f), G('group_list').catch(() => [])]); } catch (e) { /* 아래에서 안내 */ }
     gs = gs.filter((g) => g.joined);
     const none = !f.friends.length && !gs.length, chat = (n, k, t) => `<label class="shr"><input type="radio" name="to" value="${esc(k)}"><span>${esc(n)}</span><small class="muted">${t}</small></label>`;
     modal('문제 공유', `<div class="cprob one">${A.badge(p.lv)}<span>${A.inline(p.title)}</span></div>${none ? '<p class="muted">보낼 친구나 그룹이 없습니다. 친구 탭에서 친구를 추가해 보세요.</p>' : `<div class="plist">${f.friends.map((x) => chat(x.handle, 'd' + x.handle, '친구')).join('')}${gs.map((g) => chat(g.name, 'g' + g.id, '그룹')).join('')}</div><label class="f">한마디 (선택)<input type="text" name="m" maxlength="500"></label>`}`, none ? '' : '보내기', async (d) => {
       const el = d.querySelector('form').elements, to = el.to.value; if (!to) throw new Error('보낼 곳을 골라 주세요.');
-      const b = ('#' + p.id + ' ' + el.m.value).trim(), k = to.slice(1);
+      const b = noSecret(('#' + p.id + ' ' + el.m.value).trim()), k = to.slice(1);
       if (to[0] === 'd') await G('dm_say', { h: k, b }); else await G('group_say', { g: +k, b });
       A.toast('보냈습니다.');
     });
