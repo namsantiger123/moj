@@ -239,6 +239,8 @@ window.MOJNet = (() => {
   N.contestBoard = async (cid) => must(sb.rpc('contest_board', { cid }), '순위표를 불러오지 못했습니다.');
 
   /* 대회: 문제 목록(시작 전엔 관리자만), 문제 비공개, 공지·질문 */
+  N.entries = async () => { const r = await sb.from('contest_entries').select('cid,uid'); return r.error ? null : r.data || []; };
+  N.enter = async (cid) => must(sb.from('contest_entries').insert({ cid }), '대회에 입장하지 못했습니다.');
   N.contestPids = async () => {
     const r = await sb.from('contest_secret').select('id,pids,start_at');
     if (r.error) return {};

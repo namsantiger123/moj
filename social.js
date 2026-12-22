@@ -235,7 +235,11 @@ window.MOJExt = (() => {
   const toLocalInput = (t) => { const d = new Date(t - new Date(t).getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16); };
   /* 서버에서는 문제 목록이 따로 있다 (시작 전에는 관리자만 받는다) */
   let CP = {};
-  async function loadPids() { if (C.mode === 'server') { try { CP = await A.net.contestPids(); } catch (e) { /* 다음에 */ } } }
+  async function loadPids() { if (C.mode === 'server') { try { CP = await A.net.contestPids(); } catch (e) { /* 다음에 */ } try { EN = (await A.net.entries()) || EN; } catch (e) { /* 다음에 */ } } }
+  let EN = [];
+  const myUid = () => (A.net && A.net.user ? A.net.user.id : null);
+  const entered = (c) => C.mode !== 'server' || EN.some((e) => e.cid === c.id && e.uid === myUid());
+  const entrants = (c) => EN.filter((e) => e.cid === c.id).length;
   const pidsOf = (c) => (C.mode === 'server' ? CP[c.id] || c.pids : c.pids) || [];
   const SC = (c) => Object.assign({ type: 'icpc', pen: 20, pts: [], freeze: 0 }, c.scoring || {});
   const SCDESC = (c) => { const k = SC(c); return k.type === 'score'
@@ -436,7 +440,7 @@ window.MOJExt = (() => {
     const c = C.data.contests.find((x) => x.id === String(id));
     if (!c) { A.view.innerHTML = `<div class="panel empty">${C.loaded ? '없는 대회입니다.' : '대회를 불러오는 중입니다.'} <a href="#contests">대회 목록</a></div>`; return; }
     const st = cstate(c), pids = pidsOf(c);
-    const showP = (st !== 'soon' && st !== 'cancel') || C.admin || (st === 'cancel' && pids.length);
+    const showP = C.admin || (st === 'done') || (st === 'run' && entered(c)) || (st === 'cancel' && pids.length);
     let myE = ((C.data.cres.find((r) => r.id === C.uid) || {}).c || {})[c.id] || {};
     if (C.mode === 'server') {
       myE = {};
@@ -447,11 +451,25 @@ window.MOJExt = (() => {
       <section class="panel chead"><div><span class="cst ${st}">${CS[st]}</span><h1 class="ptitle">${esc(c.title)}</h1><p class="small muted">${A.fmtTime(c.start)} ~ ${A.fmtTime(c.end)}</p><p class="small">${esc(SCDESC(c))}</p>${c.desc ? `<div class="stmt">${A.renderStmt(c.desc)}</div>` : ''}</div>
         <div class="clock"><span class="small muted" id="clab">${st === 'soon' ? '시작까지' : st === 'run' ? '남은 시간' : st === 'cancel' ? '취소된 대회입니다' : '대회가 끝났습니다'}</span><b id="cclk">${st === 'soon' || st === 'run' ? dur((st === 'soon' ? c.start : c.end) - Date.now()) : ''}</b></div></section>
       <div class="cols" style="margin-top:20px"><div style="display:grid;gap:20px;align-content:start"><section class="panel"><div class="ph"><h2>문제</h2>${st === 'run' ? '<span class="small muted">여기서 들어간 문제의 제출이 대회 기록에 들어갑니다</span>' : st === 'soon' && C.admin ? '<span class="small muted">관리자에게만 보입니다</span>' : ''}</div>
-        ${showP ? `<table><tbody>${pids.map((pid, i) => { const p = A.byId(pid); const x = myE[pid] || {}; return `<tr><td class="n"><b>${LET(i)}</b></td><td>${p ? A.badge(p.lv) : ''}</td><td><a href="#p-${pid}" data-cp="${pid}">${p ? A.inline(strip(p.title)) : pid + '번'}</a></td>${k.type === 'score' ? `<td class="small muted">${k.pts[i] != null ? k.pts[i] : 100}점</td>` : ''}<td class="small">${x.ac != null ? '<span class="st AC">맞힘</span>' : x.wa ? `<span class="st WA">${x.wa}번 틀림</span>` : ''}</td></tr>`; }).join('')}</tbody></table>` : `<div class="empty">대회가 시작되면 문제가 공개됩니다.${c.n ? ` (${c.n}문제)` : ''}</div>`}
+        ${showP ? `<table><tbody>${pids.map((pid, i) => { const p = A.byId(pid); const x = myE[pid] || {}; return `<tr><td class="n"><b>${LET(i)}</b></td><td>${p ? A.badge(p.lv) : ''}</td><td><a href="#p-${pid}" data-cp="${pid}">${p ? A.inline(strip(p.title)) : pid + '번'}</a></td>${k.type === 'score' ? `<td class="small muted">${k.pts[i] != null ? k.pts[i] : 100}점</td>` : ''}<td class="small">${x.ac != null ? '<span class="st AC">맞힘</span>' : x.wa ? `<span class="st WA">${x.wa}번 틀림</span>` : ''}</td></tr>`; }).join('')}</tbody></table>` : `<div class="empty">${st === 'run' ? '대회에 입장하면 문제가 보입니다.' : '대회가 시작되면 문제가 공개됩니다.'}${c.n ? ` (${c.n}문제)` : ''}</div>`}
       </section><section class="panel" id="cqa"><p class="muted small">공지와 질문을 불러오는 중…</p></section></div>
       <aside class="panel"><div class="ph"><h2>순위표</h2></div>${board(c)}</aside></div>${adminPanel(c)}`;
     A.view.querySelectorAll('[data-cp]').forEach((a) => a.addEventListener('click', () => { if (cstate(c) === 'run' || sessionStorage.getItem('moj-prev') === c.id) sessionStorage.setItem('moj-contest', c.id); else sessionStorage.removeItem('moj-contest'); }));
     bindAdmin(c);
+    if (C.mode === 'server' && (st === 'soon' || st === 'run')) {
+      const h = A.view.querySelector('.chead > div'), w = document.createElement('div'); w.className = 'row'; w.style.marginTop = '12px';
+      if (entered(c)) w.innerHTML = `<span class="chip on">입장 완료</span><span class="small muted">참가자 ${entrants(c)}명${st === 'soon' ? ' · 시작하면 문제가 열립니다' : ''}</span>`;
+      else if (!myUid()) w.innerHTML = `<a class="btn pri" href="#login">로그인하고 입장하기</a><span class="small muted">참가자 ${entrants(c)}명</span>`;
+      else {
+        w.innerHTML = `<button class="btn pri" type="button" id="cjoin">대회 입장</button><span class="small muted">참가자 ${entrants(c)}명 · 입장한 사람만 문제를 보고 순위표에 오릅니다</span>`;
+        w.querySelector('#cjoin').addEventListener('click', async (e) => {
+          e.target.disabled = true;
+          try { await A.net.enter(c.id); EN.push({ cid: c.id, uid: myUid() }); A.toast('대회에 입장했습니다.'); await A.reload(); A.route(true); }
+          catch (err) { A.toast(err.message); e.target.disabled = false; }
+        });
+      }
+      if (h) h.appendChild(w);
+    }
     if (C.admin && pids.length && cstate(c) !== 'run') {
       const b = document.createElement('button'); b.className = 'btn sm'; b.textContent = '참가자 화면 미리보기'; b.style.marginTop = '10px';
       b.addEventListener('click', () => { sessionStorage.setItem('moj-prev', c.id); sessionStorage.setItem('moj-contest', c.id); location.hash = '#p-' + pids[0]; });
@@ -471,7 +489,7 @@ window.MOJExt = (() => {
   const AR = { key: '', c: null, raw: null, at: 0 };
   function arenaContest() {
     const h = location.hash, prev = sessionStorage.getItem('moj-prev');
-    const ok = (c) => c && (cstate(c) === 'run' || (C.admin && prev === c.id));
+    const ok = (c) => c && ((cstate(c) === 'run' && (entered(c) || C.admin)) || (C.admin && prev === c.id));
     let m = h.match(/^#contest-(\d+)$/);
     if (m) { const c = C.data.contests.find((x) => x.id === m[1]); return ok(c) ? { c, pid: 0 } : null; }
     m = h.match(/^#p-(\d+)$/);
