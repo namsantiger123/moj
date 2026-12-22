@@ -299,3 +299,9 @@ td .st,.l-status td:nth-child(5),.l-post td:nth-child(6),#arena .arank{white-spa
 .seg{grid-template-columns:repeat(3,minmax(0,1fr))}.seg label{position:relative;cursor:pointer}.seg span{display:grid;place-items:center;min-height:42px;padding:4px;border:1px solid var(--line);border-radius:8px;font-size:14px;text-align:center}.seg :checked+span{background:var(--ac);border-color:var(--ac);color:var(--onac);font-weight:600}
 @media(max-width:600px){header .bar{display:none}}
 @media(min-width:901px){:root[data-skin] header nav a.on{border-color:color-mix(in srgb,var(--ac) 35%,#fff)}}
+
+/* 문제 목록의 단원 키워드 */
+.kws{display:flex;flex-wrap:wrap;gap:4px 6px;margin-top:5px}
+.kw{padding:2px 8px;border:0;border-radius:6px;background:var(--soft);color:var(--mute);font:inherit;font-size:12.5px;line-height:1.5;cursor:pointer}
+.kw:hover,.kw:focus-visible{color:var(--ink);background:var(--line)}
+@media(max-width:600px){.kw{padding:4px 9px}}

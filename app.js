@@ -289,6 +289,16 @@
       return (c || a.id - b.id) * dir;
     });
   }
+  /* 제목 아래에 붙는 단원 키워드(과목 제외). 누르면 그 단원으로 검색한다 */
+  function kws(p) {
+    const u = [...new Set(p.units || [])].filter((x) => x && x !== p.subject);
+    return u.length ? `<div class="kws">${u.map((x) => `<button type="button" class="kw" data-kw="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : '';
+  }
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('[data-kw]'); if (!b) return;
+    query = b.dataset.kw; filt.course = ''; filt.subject = ''; filt.tier = ''; filt.state = '';
+    if (location.hash === '#problems') { viewProblems(); window.scrollTo(0, 0); } else location.hash = '#problems';
+  });
   function problemRows(list, sort) {
     if (!list.length) return '<div class="empty">아직 문제가 없습니다. <a href="#new">문제 만들기</a>에서 첫 문제를 올려 보세요.</div>';
     const th = (k, label) => {
@@ -298,7 +308,7 @@
     };
     return `<div class="scroll"><table class="ptable"><thead><tr>${th('id', '번호')}${th('lv', '티어')}${th('title', '제목')}${th('subject', '과목')}${th('rate', '정답 비율')}</tr></thead><tbody>${list.map((p) => {
       const st = stateOf(p.id);
-      return `<tr><td class="n">${p.id}</td><td>${badge(p.lv)}</td><td class="tt"><a href="#p-${p.id}">${inline(p.title)}</a>${st ? `&nbsp;<span class="st ${st}">${st === 'AC' ? '✓' : '✗'}</span>` : ''}</td><td class="muted sj">${esc(p.subject || '')}</td><td class="muted rt">${rateOf(p.id)}</td></tr>`;
+      return `<tr><td class="n">${p.id}</td><td>${badge(p.lv)}</td><td class="tt"><a href="#p-${p.id}">${inline(p.title)}</a>${st ? `&nbsp;<span class="st ${st}">${st === 'AC' ? '✓' : '✗'}</span>` : ''}${kws(p)}</td><td class="muted sj">${esc(p.subject || '')}</td><td class="muted rt">${rateOf(p.id)}</td></tr>`;
     }).join('')}</tbody></table></div>`;
   }
 
