@@ -255,8 +255,15 @@
     document.querySelectorAll('.grass').forEach((g) => { const sc = g.parentElement; sc.scrollLeft = sc.scrollWidth; });
   }
   addEventListener('hashchange', route);
+  const head = document.querySelector('header'), mbtn = document.getElementById('mbtn');
+  const menu = (on) => { head.classList.toggle('open', on); mbtn.setAttribute('aria-expanded', on); };
+  mbtn.addEventListener('click', () => menu(!head.classList.contains('open')));
+  addEventListener('hashchange', () => menu(false));
+  document.querySelector('header nav').addEventListener('click', (e) => { if (e.target.closest('a')) menu(false); });
+  document.addEventListener('click', (e) => { if (!head.contains(e.target)) menu(false); });
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && head.classList.contains('open')) { menu(false); mbtn.focus(); } });
   document.getElementById('hs').addEventListener('submit', (e) => {
-    e.preventDefault();
+    e.preventDefault(); menu(false);
     const q = document.getElementById('hq').value.trim();
     if (/^\d+$/.test(q) && byId(q)) { location.hash = '#p-' + q; return; }
     query = q; if (location.hash === '#problems') viewProblems(); else location.hash = '#problems';
@@ -290,7 +297,7 @@
     };
     return `<div class="scroll"><table class="ptable"><thead><tr>${th('id', '번호')}${th('lv', '티어')}${th('title', '제목')}${th('subject', '과목')}${th('rate', '정답 비율')}</tr></thead><tbody>${list.map((p) => {
       const st = stateOf(p.id);
-      return `<tr><td class="n">${p.id}</td><td>${badge(p.lv)}</td><td class="tt"><a href="#p-${p.id}">${inline(p.title)}</a>${st ? ` <span class="st ${st}">${st === 'AC' ? '✓' : '✗'}</span>` : ''}</td><td class="muted sj">${esc(p.subject || '')}</td><td class="muted rt">${rateOf(p.id)}</td></tr>`;
+      return `<tr><td class="n">${p.id}</td><td>${badge(p.lv)}</td><td class="tt"><a href="#p-${p.id}">${inline(p.title)}</a>${st ? `&nbsp;<span class="st ${st}">${st === 'AC' ? '✓' : '✗'}</span>` : ''}</td><td class="muted sj">${esc(p.subject || '')}</td><td class="muted rt">${rateOf(p.id)}</td></tr>`;
     }).join('')}</tbody></table></div>`;
   }
 
@@ -334,7 +341,7 @@
       <section class="cols">
         <div class="grid">
           <div class="panel"><div class="ph"><h2>추천 문제</h2><span class="small muted">약한 단원에서 내 티어 근처로 골랐습니다</span></div>
-            ${recs.length ? `<div class="scroll"><table class="stack"><tbody>${recs.map(({ p, why }) => `<tr><td class="n">${p.id}</td><td>${badge(p.lv)}</td><td><a href="#p-${p.id}">${inline(p.title)}</a></td><td class="muted small">${esc(why)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">추천할 문제가 없습니다. 모두 풀었거나 문제가 아직 적습니다.</div>'}
+            ${recs.length ? `<div class="scroll"><table class="stack ln l-rec"><tbody>${recs.map(({ p, why }) => `<tr><td class="n">${p.id}</td><td>${badge(p.lv)}</td><td><a href="#p-${p.id}">${inline(p.title)}</a></td><td class="muted small">${esc(why)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">추천할 문제가 없습니다. 모두 풀었거나 문제가 아직 적습니다.</div>'}
           </div>
           <div class="panel"><div class="ph"><h2>새로 올라온 문제</h2><a href="#problems">모두 보기 (${db.problems.length})</a></div>${problemRows(recent)}</div>
         </div>
@@ -351,6 +358,7 @@
   }
 
   /* ───────── 문제 목록 ───────── */
+  const PAGE = 100; let shown = PAGE, shownKey = '';
   function viewProblems() {
     const subjects = M.SUBJECTS.filter((s) => !filt.course || s.course === filt.course);
     view.innerHTML = `
@@ -377,8 +385,10 @@
         if (filt.state === 'none' && st) return false;
         return true;
       });
-      const sorted = sortList(list, sortBy.key, sortBy.dir);
-      document.getElementById('plist').innerHTML = list.length || !db.problems.length ? `<p class="small muted" style="margin:0 0 8px">${list.length}문제 · ${SORT_KEYS[sortBy.key].name} ${sortBy.dir > 0 ? '오름차순' : '내림차순'}</p>` + problemRows(sorted, sortBy) : '<div class="empty">조건에 맞는 문제가 없습니다.</div>';
+      const sorted = sortList(list, sortBy.key, sortBy.dir), key = JSON.stringify([query, filt, sortBy]);
+      if (key !== shownKey) { shownKey = key; shown = PAGE; }
+      document.getElementById('plist').innerHTML = list.length || !db.problems.length ? `<p class="small muted" style="margin:0 0 8px">${list.length}문제 · ${SORT_KEYS[sortBy.key].name} ${sortBy.dir > 0 ? '오름차순' : '내림차순'}</p>` + problemRows(sorted.slice(0, shown), sortBy) + (sorted.length > shown ? `<button class="btn pmore" type="button" id="pmore">더 보기 (${shown} / ${sorted.length})</button>` : '') : '<div class="empty">조건에 맞는 문제가 없습니다.</div>';
+      const pm = document.getElementById('pmore'); if (pm) pm.addEventListener('click', () => { shown += PAGE; draw(); });
       document.querySelectorAll('#plist [data-sort]').forEach((b) => b.addEventListener('click', () => {
         const k = b.dataset.sort;
         if (sortBy.key === k) sortBy.dir = -sortBy.dir; else { sortBy.key = k; sortBy.dir = k === 'rate' ? -1 : 1; }
@@ -426,8 +436,7 @@
           <div id="sol"></div>
         </article>
         <aside class="side">
-          <div class="panel"><dl class="kv"><dt>티어</dt><dd>${esc(L.label)}</dd><dt>경험치</dt><dd>${L.xp} XP</dd><dt>답 유형</dt><dd>${esc(J.TYPES[p.type] ? J.TYPES[p.type].name : '값')}</dd><dt>정답 비율</dt><dd>${rateOf(p.id)}</dd></dl>
-            ${p.status && p.status !== 'approved' ? `<p class="note"><b>${p.status === 'pending' ? '승인 대기 중' : '반려됨'}</b>${p.note ? ' · ' + esc(p.note) : ''}</p>` : ''}${ADMIN() ? `<p class="note"><a href="#edit-${p.id}">이 문제 고치기</a></p>${ONLINE ? `<div class="row" style="align-items:center;margin-top:6px"><label class="small muted" for="lvsel">난이도 바꾸기</label><select id="lvsel">${M.LEVELS.map((L, i) => `<option value="${i + 1}" ${p.lv === i + 1 ? 'selected' : ''}>${esc(L.name)}</option>`).join('')}</select><button class="btn sm" id="lvsave">저장</button></div>` : ''}` : ''}${rubricHtml(p)}</div>
+          ${((h) => (h.trim() ? `<div class="panel pside">${h}</div>` : ''))(`${p.status && p.status !== 'approved' ? `<p class="note"><b>${p.status === 'pending' ? '승인 대기 중' : '반려됨'}</b>${p.note ? ' · ' + esc(p.note) : ''}</p>` : ''}${ADMIN() ? `<p class="note"><a href="#edit-${p.id}">이 문제 고치기</a></p>${ONLINE ? `<div class="row" style="align-items:center;margin-top:6px"><label class="small muted" for="lvsel">난이도 바꾸기</label><select id="lvsel">${M.LEVELS.map((L, i) => `<option value="${i + 1}" ${p.lv === i + 1 ? 'selected' : ''}>${esc(L.label)}</option>`).join('')}</select><button class="btn sm" id="lvsave">저장</button></div>` : ''}` : ''}${rubricHtml(p)}`)}
           <div class="panel" id="pboard"></div>
           <div class="panel"><div class="ph"><h2>난이도 기여</h2></div><div id="vote"></div></div>
           <div class="panel"><div class="ph"><h2>내 제출</h2></div><div id="mine"></div></div>
@@ -550,7 +559,7 @@
       view.innerHTML = '<h1 class="pt">채점 현황</h1><p class="sub">모든 회원의 최근 제출입니다. 답 내용은 본인만 볼 수 있습니다.</p><div class="panel" id="stbox"><p class="muted">불러오는 중…</p></div>';
       N.status(150).then((rows) => {
         const box = document.getElementById('stbox'); if (!box) return;
-        box.innerHTML = rows.length ? `<div class="scroll"><table class="stack"><thead><tr><th>제출</th><th>아이디</th><th>문제</th><th>결과</th><th>시각</th></tr></thead><tbody>${rows.map((s) => { const p = byId(s.pid); return `<tr><td class="n">${s.id}</td><td><a href="#u/${encodeURIComponent(s.handle)}">${esc(s.handle)}</a></td><td>${p ? `<a href="#p-${p.id}">${p.id} ${inline(p.title)}</a>` : s.pid}</td><td><span class="st ${esc(s.verdict)}">${VERDICT[s.verdict] || esc(s.verdict)}</span></td><td class="muted small">${fmtTime(Date.parse(s.created_at))}</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="empty">아직 제출이 없습니다.</div>';
+        box.innerHTML = rows.length ? `<div class="scroll"><table class="stack ln l-status"><thead><tr><th>제출</th><th>아이디</th><th>문제</th><th>결과</th><th>시각</th></tr></thead><tbody>${rows.map((s) => { const p = byId(s.pid); return `<tr><td class="n">${s.id}</td><td><a href="#u/${encodeURIComponent(s.handle)}">${esc(s.handle)}</a></td><td>${p ? `<a href="#p-${p.id}">${p.id} ${inline(p.title)}</a>` : s.pid}</td><td><span class="st ${esc(s.verdict)}">${VERDICT[s.verdict] || esc(s.verdict)}</span></td><td class="muted small">${fmtTime(Date.parse(s.created_at))}</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="empty">아직 제출이 없습니다.</div>';
       }).catch((e) => { const box = document.getElementById('stbox'); if (box) box.innerHTML = `<p class="muted">${esc(e.message)}</p>`; });
       return;
     }
@@ -569,7 +578,7 @@
       const last = wrong[wrong.length - 1];
       return `<tr><td class="n">${p.id}</td><td>${badge(p.lv)}</td><td><a href="#p-${p.id}">${inline(p.title)}</a></td><td>${wrong.length}번</td><td>${last ? ansHtml(last.ans) : ''}</td></tr>`;
     };
-    const table = (rows) => `<div class="scroll"><table class="stack"><thead><tr><th>번호</th><th>티어</th><th>제목</th><th>틀린 횟수</th><th>마지막 오답</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    const table = (rows) => `<div class="scroll"><table class="stack ln l-wrong"><thead><tr><th>번호</th><th>티어</th><th>제목</th><th>틀린 횟수</th><th>마지막 오답</th></tr></thead><tbody>${rows}</tbody></table></div>`;
     view.innerHTML = `<h1 class="pt">오답 노트</h1><p class="sub">틀린 적이 있는 문제를 모았습니다.</p>
       <div class="grid">
         <div class="panel"><div class="ph"><h2>아직 못 푼 문제 (${open.length})</h2></div>${open.length ? table(open.map(row).join('')) : '<div class="empty">없습니다.</div>'}</div>
@@ -578,6 +587,7 @@
   }
 
   /* ───────── 프로필 ───────── */
+  const unitTable = (us) => `<div class="scroll"><table class="stack ln l-unit"><thead><tr><th>단원</th><th>과목</th><th>푼 문제</th><th>최고 티어</th><th>점수</th></tr></thead><tbody>${us.map((u) => `<tr><td>${esc(u.unit)}</td><td class="muted">${esc(u.subject)}</td><td>${u.solved} / ${u.total}</td><td>${u.best ? badge(u.best) : '<span class="muted">–</span>'}</td><td>${u.score}점</td></tr>`).join('')}</tbody></table></div>`;
   const BGS = { plain: '무늬 없음', grid: '모눈종이', coord: '좌표평면', wave: '사인파', dots: '격자점' };
   const ACCENTS = ['#16181D', ...M.TIERS.slice(0, 5).map((t) => t.color), '#9A3412'];
   /* 티어 휘장: 그 티어를 달성하면 쓸 수 있다 */
@@ -650,7 +660,7 @@
   function bindRubric(p) {
     const sels = [...document.querySelectorAll('[data-ri]')]; if (!sels.length) return;
     const read = () => sels.map((x) => +x.value);
-    const show = () => { const sc = read(), lv = rubricLv(sc); document.getElementById('rprev').textContent = `합계 ${sc.reduce((a, b) => a + b, 0)}점 → ${M.LEVELS[lv - 1].name}`; };
+    const show = () => { const sc = read(), lv = rubricLv(sc); document.getElementById('rprev').textContent = `합계 ${sc.reduce((a, b) => a + b, 0)}점 → ${M.LEVELS[lv - 1].label}`; };
     sels.forEach((x) => x.addEventListener('change', show)); show();
     document.getElementById('rsave').addEventListener('click', async () => {
       const sc = read();
@@ -720,13 +730,13 @@
       <section class="cols">
         <div class="grid">
           <div class="panel"><div class="ph"><h2>과목별 실력</h2><span class="small muted">과목마다 푼 문제 상위 50개 점수 합</span></div>
-            ${subj.length ? `<div class="dist">${subj.map((s) => `<div class="r" style="grid-template-columns:120px minmax(0,1fr) 92px"><span>${esc(s.subject)}</span><div class="pbar"><i style="width:${(100 * s.score) / maxScore}%"></i></div><em>${s.solved}/${s.total} · ${s.score}점</em></div>`).join('')}</div>` : '<div class="empty">아직 문제가 없습니다.</div>'}
+            ${subj.length ? `<div class="dist subj">${subj.map((s) => `<div class="r"><span>${esc(s.subject)}</span><div class="pbar"><i style="width:${(100 * s.score) / maxScore}%"></i></div><em>${s.solved}/${s.total} · ${s.score}점</em></div>`).join('')}</div>` : '<div class="empty">아직 문제가 없습니다.</div>'}
           </div>
           <div class="panel"><div class="ph"><h2>단원별 기록</h2><span class="small muted">약한 단원은 홈의 추천 문제에 반영됩니다</span></div>
-            ${units.length ? `<div class="scroll"><table class="stack"><thead><tr><th>단원</th><th>과목</th><th>푼 문제</th><th>최고 티어</th><th>점수</th></tr></thead><tbody>${units.map((u) => `<tr><td>${esc(u.unit)}</td><td class="muted">${esc(u.subject)}</td><td>${u.solved} / ${u.total}</td><td>${u.best ? badge(u.best) : '<span class="muted">–</span>'}</td><td>${u.score}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">아직 기록이 없습니다.</div>'}
+            ${units.length ? unitTable(units.slice(0, 10)) + (units.length > 10 ? `<details class="more"><summary>나머지 ${units.length - 10}개 단원 보기</summary>${unitTable(units.slice(10))}</details>` : '') : '<div class="empty">아직 기록이 없습니다.</div>'}
           </div>
           <div class="panel"><div class="ph"><h2>최근에 푼 문제</h2></div>
-            ${recent.length ? `<div class="scroll"><table class="stack"><tbody>${recent.map(({ p, at }) => `<tr><td class="n">${p.id}</td><td>${badge(p.lv)}</td><td><a href="#p-${p.id}">${inline(p.title)}</a></td><td class="muted small">${fmtTime(at)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">아직 푼 문제가 없습니다.</div>'}
+            ${recent.length ? `<div class="scroll"><table class="stack ln l-rec"><tbody>${recent.map(({ p, at }) => `<tr><td class="n">${p.id}</td><td>${badge(p.lv)}</td><td><a href="#p-${p.id}">${inline(p.title)}</a></td><td class="muted small">${fmtTime(at)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">아직 푼 문제가 없습니다.</div>'}
           </div>
         </div>
         <div class="side">
@@ -789,14 +799,14 @@
       N.ranking().then((rows) => {
         const box = document.getElementById('rkbox'); if (!box) return;
         const list = rankRows(rows);
-        box.innerHTML = `<div class="scroll"><table class="stack"><thead><tr><th>순위</th><th>아이디</th><th>티어</th><th>레이팅</th><th>클래스</th><th>푼 문제</th></tr></thead><tbody>${list.map((x, i) => `<tr${N.me && N.me.handle === x.h ? ' class="mine"' : ''}><td class="n">${i + 1}</td><td><a href="#u/${encodeURIComponent(x.h)}"><b>${esc(x.h)}</b></a></td><td>${tierChip(x.t.lv)}</td><td>${x.r.total.toLocaleString()}</td><td>${x.r.cls || '–'}</td><td>${x.r.solved}</td></tr>`).join('')}</tbody></table></div>`;
+        box.innerHTML = `<div class="scroll"><table class="stack ln l-rank"><thead><tr><th>순위</th><th>아이디</th><th>티어</th><th>레이팅</th><th>클래스</th><th>푼 문제</th></tr></thead><tbody>${list.map((x, i) => `<tr${N.me && N.me.handle === x.h ? ' class="mine"' : ''}><td class="n">${i + 1}</td><td><a href="#u/${encodeURIComponent(x.h)}"><b>${esc(x.h)}</b></a></td><td>${tierChip(x.t.lv)}</td><td>${x.r.total.toLocaleString()}</td><td>${x.r.cls || '–'}</td><td>${x.r.solved}</td></tr>`).join('')}</tbody></table></div>`;
       }).catch((e) => { const box = document.getElementById('rkbox'); if (box) box.innerHTML = `<p class="muted">${esc(e.message)}</p>`; });
       return;
     }
     const r = S.rating(db), ut = S.userTier(r.total);
     view.innerHTML = `<h1 class="pt">랭킹</h1>
       <p class="sub">레이팅 순입니다. 지금은 서버에 연결하지 않아 이 브라우저의 기록만 보입니다. 서버를 붙이면 모든 회원이 함께 나옵니다.</p>
-      <div class="panel"><div class="scroll"><table class="stack"><thead><tr><th>순위</th><th>이름</th><th>티어</th><th>레이팅</th><th>클래스</th><th>푼 문제</th></tr></thead>
+      <div class="panel"><div class="scroll"><table class="stack ln l-rank"><thead><tr><th>순위</th><th>이름</th><th>티어</th><th>레이팅</th><th>클래스</th><th>푼 문제</th></tr></thead>
       <tbody><tr><td class="n">1</td><td><a href="#profile"><b>${esc(db.profile.name)}</b></a></td><td>${tierChip(ut.lv)}</td><td>${r.total.toLocaleString()}</td><td>${r.cls || '–'}</td><td>${r.solved}</td></tr></tbody></table></div></div>`;
   }
 

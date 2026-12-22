@@ -9,9 +9,9 @@
 <meta name="theme-color" content="#18233A">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/static/pretendard.min.css">
 <link rel="stylesheet" href="vendor/katex/katex.min.css">
-<link rel="stylesheet" href="style.css?v=1797940141">
-<link rel="stylesheet" href="pages.css?v=1797940141">
-<link rel="stylesheet" href="design.css?v=1797940141">
+<link rel="stylesheet" href="style.css?v=1797941074">
+<link rel="stylesheet" href="pages.css?v=1797941074">
+<link rel="stylesheet" href="design.css?v=1797941074">
 </head>
 <body>
 <header>
@@ -19,9 +19,10 @@
     <a class="logo" href="#home"><b>MOJ</b><span>Mathmatics Online Judge</span></a>
     <form class="hs" id="hs" role="search"><input type="search" id="hq" placeholder="문제 번호 또는 제목" aria-label="문제 번호 또는 제목 검색"><button class="btn" type="submit">검색</button></form>
     <a class="me" id="me" href="#profile" aria-label="내 프로필"></a>
+    <button class="btn sm" id="mbtn" type="button" aria-expanded="false" aria-controls="mnav">메뉴</button>
   </div>
   <div class="wrap">
-    <nav aria-label="주 메뉴">
+    <nav id="mnav" aria-label="주 메뉴">
       <a href="#home" data-nav="home">홈</a>
       <a href="#problems" data-nav="problems">문제</a>
       <a href="#status" data-nav="status">채점 현황</a>
@@ -45,14 +46,14 @@
 </main>
 <script defer src="vendor/katex/katex.min.js"></script>
 <script defer src="vendor/mathlive/mathlive.min.js"></script>
-<script defer src="data.js?v=1797940141"></script>
-<script defer src="stats.js?v=1797940141"></script>
-<script defer src="judge.js?v=1797940141"></script>
-<script defer src="config.js?v=1797940141"></script>
+<script defer src="data.js?v=1797941074"></script>
+<script defer src="stats.js?v=1797941074"></script>
+<script defer src="judge.js?v=1797941074"></script>
+<script defer src="config.js?v=1797941074"></script>
 <script defer src="vendor/supabase/supabase.js"></script>
-<script defer src="net.js?v=1797940141"></script>
-<script defer src="social.js?v=1797940141"></script>
-<script defer src="app.js?v=1797940141"></script>
-<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;const h=c.closest('table').tHead;c.dataset.l=h&&h.rows[0].cells[i]?h.rows[0].cells[i].textContent:''}}).observe(document.body,{childList:true,subtree:true})</script>
+<script defer src="net.js?v=1797941074"></script>
+<script defer src="social.js?v=1797941074"></script>
+<script defer src="app.js?v=1797941074"></script>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l]),.pinfo td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;const h=c.closest('table').tHead;c.dataset.l=h&&h.rows[0].cells[i]?h.rows[0].cells[i].textContent:''}}).observe(document.body,{childList:true,subtree:true})</script>
 </body>
 </html>

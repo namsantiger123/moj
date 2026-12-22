@@ -157,3 +157,74 @@ table.mini tr.mine td{color:var(--ac);font-weight:700}
 .dlg .two{display:grid;grid-template-columns:1fr 1.6fr;gap:12px}.dlg .codein{text-transform:uppercase;letter-spacing:.15em;font-size:20px}
 .mfound{display:grid;gap:6px;margin-top:10px;font-size:14px;max-height:180px;overflow:auto}
 .gmem{display:grid;max-height:220px;overflow:auto}.gmem>div{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+
+/* 화면 크기별 정리: 이 블록이 맨 마지막에 와야 한다 */
+#mbtn{display:none}
+.notice time{flex:none}
+.pt+.panel{margin-top:16px}
+.slot+.slot{margin-top:14px}.kpw{margin-top:8px}
+.pmore{width:100%;margin-top:14px}
+.dist.subj .r{grid-template-columns:140px minmax(0,1fr) 118px}.dist.subj em{white-space:nowrap}
+.more{margin-top:12px}.more summary{cursor:pointer;color:var(--mute);font-size:14px;padding:6px 0}
+.pside>.note:first-child{margin-top:0}
+.ladder td:nth-child(2){white-space:nowrap}
+@media(max-width:900px){
+  header{position:sticky}
+  .top{padding-block:8px}
+  #mbtn{display:inline-flex}
+  header .hs,header nav{display:none}
+  header.open .hs{display:flex}
+  header.open nav{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:6px;padding:4px 0 14px;overflow:visible}
+  header.open nav a{padding:11px 4px;text-align:center;border:0;border-radius:8px;background:rgba(255,255,255,.07);color:#EEF0F4;font-size:15px}
+  header.open nav a.on{background:var(--ac);color:light-dark(#fff,#141A26)}
+  header.open nav a[hidden]{display:none}
+}
+@media(max-width:600px){
+  .wrap.top{padding:8px 14px}
+  .panel{padding:16px}
+  .sub{font-size:15px}
+  .ladder th,.ladder td{padding:9px 5px}
+  .ladder th:nth-child(3),.ladder td:nth-child(3),.ladder .chip{display:none}
+  .ladder th{white-space:normal;vertical-align:bottom}
+  .ladder th:last-child{white-space:nowrap}.filters #fo{grid-column:1/-1}
+  /* 문제 정보 표 */
+  .pinfo,.pinfo tbody{display:block}.pinfo{border:0;margin:12px 0 16px}.pinfo thead{display:none}
+  .pinfo tr{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .pinfo tr:hover{background:none}
+  .pinfo td{display:block;border:0;padding:9px 4px;font-size:14px;white-space:normal}
+  .pinfo td::before{content:attr(data-l);display:block;font-size:12px;color:var(--mute);margin-bottom:2px}
+  .pinfo td:nth-child(1){grid-column:span 2}.pinfo td:nth-child(2){grid-column:span 2;border-left:1px solid var(--line)}
+  .pinfo td:nth-child(n+3){border-top:1px solid var(--line)}.pinfo td:nth-child(3){grid-column:1}
+  .pinfo td:nth-child(5){grid-column:span 2}
+  .pinfo td:nth-child(6){grid-column:1/-1}.pinfo td:nth-child(6)::before{display:none}
+  .pinfo .chip{white-space:nowrap}
+  /* 줄형 표: 한 항목을 한두 줄로 */
+  .ln,.ln tbody{display:block}
+  .ln tr{gap:3px 10px;align-items:center;padding:11px 0}.ln tr:last-child{border-bottom:0;padding-bottom:0}
+  .ln td,.ln td.n{display:block;padding:0;width:auto;font-size:13px;color:var(--mute)}.ln td::before{display:none}
+  .ln tr.mine,.ln tr.mine td{background:none;box-shadow:none}.ln tr.mine b{color:var(--ac)}
+  .l-status tr{grid-template-columns:minmax(0,1fr) auto auto}.l-status td:nth-child(1){display:none}
+  .l-status td:nth-child(3){grid-area:1/1/2/-1;font-size:15px;color:var(--ink)}.l-status td:nth-child(2),.l-status td:nth-child(4),.l-status td:nth-child(5){grid-row:2}
+  .l-wrong tr,.l-rec tr{grid-template-columns:auto auto minmax(0,1fr)}
+  .l-wrong td:nth-child(3),.l-rec td:nth-child(3){grid-area:2/1/3/-1;font-size:15px;color:var(--ink)}
+  .l-wrong td:nth-child(4){grid-area:1/3;text-align:right}.l-wrong td:nth-child(4)::before{display:inline;float:none;content:'틀림 ';margin:0}
+  .l-wrong td:nth-child(5){grid-area:3/1/4/-1;overflow-x:auto}.l-wrong td:nth-child(5):not(:empty)::before{display:inline;float:none;content:'마지막 답  ';margin:0}
+  .l-rec td:nth-child(4){grid-area:1/3;text-align:right}
+  .l-rank tr{grid-template-columns:26px minmax(0,1fr) auto 52px}.l-rank td:nth-child(2){font-size:15px;color:var(--ink);overflow-wrap:anywhere}
+  .l-rank td:nth-child(4){text-align:right;color:var(--ink);font-weight:600}.l-rank td:nth-child(5){display:none}.l-rank td:nth-child(6){grid-area:2/2}
+  .l-rank td:nth-child(6)::before{display:inline;float:none;content:'푼 문제 ';margin:0}
+  .l-unit tr{grid-template-columns:minmax(0,1fr) auto 52px}.l-unit td:nth-child(1){font-size:15px;color:var(--ink)}
+  .l-unit td:nth-child(2){grid-area:2/1}.l-unit td:nth-child(4){grid-area:1/2}.l-unit td:nth-child(5){grid-area:1/3;text-align:right;color:var(--ink)}.l-unit td:nth-child(3){grid-area:2/2/3/-1;text-align:right}
+  .l-post tr{grid-template-columns:auto auto auto minmax(0,1fr)}.l-post td:nth-child(2){grid-area:1/2/2/-1;font-size:15px;color:var(--ink)}
+  .l-post td:nth-child(n+3){grid-row:2}.l-post td:nth-child(3):has(.muted){display:none}.l-post td:nth-child(3) a::after{content:'번'}
+  .l-post td:nth-child(5)::before{display:inline;float:none;content:'댓글 ';margin:0}.l-post td:nth-child(6){text-align:right}
+  .dist.subj .r{grid-template-columns:96px minmax(0,1fr) 104px;font-size:13px}
+  /* 대회 */
+  .clock{text-align:left}.chead{gap:14px}
+  .cplist td{padding:11px 4px}.cplist td:nth-child(1){width:26px}.cplist td:nth-child(2){width:66px}.cplist td:last-child{width:1%}
+  table.sb th,table.sb td{padding:8px 5px}
+  .btn.sm{min-height:40px}
+}
+td .st,.l-status td:nth-child(5),.l-post td:nth-child(6),#arena .arank{white-space:nowrap}
+.gcode{align-content:center}
+@media(max-width:600px){#arena .wide{display:none}#arena .atabs a{flex:1 1 0;min-width:30px;padding:10px 0}#arena .atabs a.ok::after,#arena .atabs a.no::after{right:3px}}

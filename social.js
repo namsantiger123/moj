@@ -154,7 +154,7 @@ window.MOJExt = (() => {
   const bf = { kind: '', pid: '' };
   function postRows(list) {
     const rc = {}; C.data.replies.forEach((r) => (rc[r.post] = (rc[r.post] || 0) + 1));
-    return list.length ? `<div class="scroll"><table class="stack"><thead><tr><th>분류</th><th>제목</th><th>문제</th><th>쓴 사람</th><th>댓글</th><th>시간</th></tr></thead><tbody>${list.map((x) => `<tr><td><span class="kind k${esc(x.kind)}">${KINDS[x.kind] || '자유'}</span></td><td><a href="#post-${esc(x.id)}">${esc(x.title)}</a>${x.solved ? ' <span class="chip">해결</span>' : ''}</td><td>${x.pid ? `<a href="#p-${+x.pid}">${+x.pid}</a>` : '<span class="muted">–</span>'}</td><td>${esc(x.nick)}</td><td>${rc[x.id] || 0}</td><td class="small muted">${ago(x.at)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">글이 없습니다.</div>';
+    return list.length ? `<div class="scroll"><table class="stack ln l-post"><thead><tr><th>분류</th><th>제목</th><th>문제</th><th>쓴 사람</th><th>댓글</th><th>시간</th></tr></thead><tbody>${list.map((x) => `<tr><td><span class="kind k${esc(x.kind)}">${KINDS[x.kind] || '자유'}</span></td><td><a href="#post-${esc(x.id)}">${esc(x.title)}</a>${x.solved ? ' <span class="chip">해결</span>' : ''}</td><td>${x.pid ? `<a href="#p-${+x.pid}">${+x.pid}</a>` : '<span class="muted">–</span>'}</td><td>${esc(x.nick)}</td><td>${rc[x.id] || 0}</td><td class="small muted">${ago(x.at)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">글이 없습니다.</div>';
   }
   views.board = () => {
     freshen('posts', 'replies');
@@ -560,8 +560,8 @@ window.MOJExt = (() => {
       if (!bar) { bar = document.createElement('div'); bar.id = 'arena'; body.insertBefore(bar, body.firstChild); }
       bar.innerHTML = `<div class="wrap ain"><b class="at">${esc(c.title)}</b>
         <div class="ainfo"><span class="arank" id="arank"></span><b class="aclk" id="aclk" title="남은 시간"></b>
-        ${pid ? '<button class="btn sm" id="abtn" type="button">순위표</button>' : ''}<button class="btn sm" id="aexit" type="button">${c.preview ? '미리보기 끝내기' : '나가기'}</button></div>
-        <nav class="atabs" aria-label="대회 문제"><a href="#contest-${esc(c.id)}" class="${pid ? '' : 'on'}">대회 홈</a>${pids.map((q, i) => `<a href="#p-${q}" data-at="${i}" class="${q === pid ? 'on' : ''}">${LET(i)}</a>`).join('')}</nav></div>`;
+        ${pid ? '<button class="btn sm" id="abtn" type="button">순위표</button>' : ''}<button class="btn sm" id="aexit" type="button">${c.preview ? '<span class="wide">미리보기 </span>끝내기' : '나가기'}</button></div>
+        <nav class="atabs" aria-label="대회 문제"><a href="#contest-${esc(c.id)}" class="${pid ? '' : 'on'}"><span class="wide">대회 </span>홈</a>${pids.map((q, i) => `<a href="#p-${q}" data-at="${i}" class="${q === pid ? 'on' : ''}">${LET(i)}</a>`).join('')}</nav></div>`;
       const bt = bar.querySelector('#abtn'); if (bt) bt.addEventListener('click', () => openBoard(c));
       const ex = bar.querySelector('#aexit');
       if (c.preview) ex.addEventListener('click', () => { leaveArena(); if (location.hash === '#contest-' + c.id) A.route(); else location.hash = '#contest-' + c.id; });
