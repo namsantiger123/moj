@@ -199,8 +199,17 @@ window.MOJNet = (() => {
   };
   N.applyPack = async (pack, log) => {
     const chunk = (a, k) => { const r = []; for (let i = 0; i < a.length; i += k) r.push(a.slice(i, i + k)); return r; };
-    for (const c of chunk(pack.problems.map((p) => Object.assign({}, p, { updated_at: new Date().toISOString() })), 100)) { await must(sb.from('problems').upsert(c), '문제를 올리지 못했습니다.'); log('문제 ' + c[c.length - 1].id + '번까지'); }
-    for (const c of chunk(pack.secrets, 100)) await must(sb.from('problem_secrets').upsert(c), '정답을 올리지 못했습니다.');
+    const canon = (v) => Array.isArray(v) ? '[' + v.map(canon).join(',') + ']' : v && typeof v === 'object' ? '{' + Object.keys(v).sort().map((k) => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}' : JSON.stringify(v);
+    const fetchAll = async (t, cols) => { const out = []; for (let o = 0; ; o += 1000) { const r = await sb.from(t).select(cols).range(o, o + 999); if (r.error) return null; out.push(...r.data); if (r.data.length < 1000) break; } return out; };
+    log('서버의 기존 문제와 비교하는 중');
+    const oldP = await fetchAll('problems', 'id,data,status'), oldS = await fetchAll('problem_secrets', 'id,answers,solution');
+    const pm = new Map((oldP || []).map((r) => [r.id, canon(r.data) + '|' + r.status]));
+    const sm = new Map((oldS || []).map((r) => [r.id, canon(r.answers) + '|' + (r.solution || '')]));
+    const probs = oldP ? pack.problems.filter((p) => pm.get(p.id) !== canon(p.data) + '|' + p.status) : pack.problems;
+    const secs = oldS ? pack.secrets.filter((s) => sm.get(s.id) !== canon(s.answers) + '|' + (s.solution || '')) : pack.secrets;
+    log(`바뀐 문제 ${probs.length}개, 바뀐 정답·해설 ${secs.length}개 (전체 ${pack.problems.length}개 중)`);
+    for (const c of chunk(probs.map((p) => Object.assign({}, p, { updated_at: new Date().toISOString() })), 100)) { await must(sb.from('problems').upsert(c), '문제를 올리지 못했습니다.'); log('문제 ' + c[c.length - 1].id + '번까지'); }
+    for (const c of chunk(secs, 100)) await must(sb.from('problem_secrets').upsert(c), '정답을 올리지 못했습니다.');
     log('정답 저장');
     if (pack.deleteProblems && pack.deleteProblems.length) await must(sb.from('problems').delete().in('id', pack.deleteProblems), '문제를 지우지 못했습니다.');
     const keep = pack.books.map((b) => b.id);
