@@ -412,7 +412,8 @@
           ${window.MOJExt ? MOJExt.banner(p) : ''}
           <div class="phead"><span class="id">${p.id}번</span>${badge(p.lv)}</div>
           <h1 class="ptitle">${inline(window.MOJExt && MOJExt.title ? MOJExt.title(p) : p.title)}</h1>
-          <div class="meta">${p.subject ? `<span class="chip">${esc(p.subject)}</span>` : ''}${(p.units || []).map((u) => `<span class="chip">${esc(u)}</span>`).join('')}</div>
+          ${(() => { let t = 0, a = 0; if (db.stats) { const g = db.stats.get(p.id); if (g) { t = g.tries || 0; a = g.acs || 0; } } else { const ss = subsOf(p.id); t = ss.length; a = ss.filter((s) => s.v === 'AC').length; }
+            return `<div class="scroll"><table class="pinfo"><thead><tr><th>난이도</th><th>유형</th><th>제출</th><th>정답</th><th>정답 비율</th><th>태그</th></tr></thead><tbody><tr><td>${badge(p.lv)} ${L.xp} XP</td><td>${esc(J.TYPES[p.type] ? J.TYPES[p.type].name : '값')}</td><td>${t}</td><td>${a}</td><td>${t ? Math.round(100 * a / t) + '%' : '–'}</td><td>${[p.subject].concat(p.units || []).filter(Boolean).map((u) => `<span class="chip">${esc(u)}</span>`).join(' ')}</td></tr></tbody></table></div>`; })()}
           <div class="stmt">${renderStmt(p.statement)}</div>
           <section class="ans" aria-label="답 입력">
             <h3>답</h3>
