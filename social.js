@@ -603,54 +603,113 @@ window.MOJExt = (() => {
   }
 
   /* ── 그룹 ── */
-  const gErr = (e) => A.toast(e.message);
+  const G = (fn, args) => A.net.group(fn, args);
   const needServer = () => { if (C.mode === 'server') return false; A.view.innerHTML = '<h1 class="pt">그룹</h1><div class="panel empty">그룹은 온라인 사이트에서 쓸 수 있습니다.</div>'; return true; };
-  const gForm = (g) => `<div class="ed"><label class="f">이름<input type="text" id="gn" maxlength="30" value="${esc(g ? g.name : '')}" placeholder="예: 수학 동아리"></label>
-      <label class="f">소개 (선택)<input type="text" id="gd" maxlength="200" value="${esc(g ? g.descr : '')}"></label>
-      <label class="row small"><input type="checkbox" id="go1" ${g && g.is_open ? 'checked' : ''}> 공개 그룹 (목록에 보이고 누구나 가입). 끄면 초대 코드로만 들어옵니다</label></div>`;
-  const gRead = () => { const n = document.getElementById('gn').value.trim(); if (!n) { A.toast('그룹 이름을 넣어 주세요.'); return null; } return { nm: n, ds: document.getElementById('gd').value.trim(), op: document.getElementById('go1').checked }; };
+  /* 창을 띄워 입력을 받는다. run이 오류를 던지면 창 안에 보여 주고, 끝나면 닫는다 */
+  function modal(title, body, label, run, ready) {
+    const d = document.createElement('dialog'); d.className = 'dlg';
+    d.innerHTML = `<form class="ed"><div class="ph"><h2>${title}</h2><button class="btn sm" type="button" data-x>닫기</button></div>${body}<p class="derr" aria-live="polite"></p>${label ? `<div class="row dend"><button class="btn pri" type="submit">${label}</button></div>` : ''}</form>`;
+    const err = d.querySelector('.derr'), go = d.querySelector('[type=submit]');
+    d.addEventListener('close', () => d.remove());
+    d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('[data-x]')) d.close(); });
+    d.querySelector('form').addEventListener('submit', async (e) => { e.preventDefault(); if (!run) return; err.textContent = ''; if (go) go.disabled = true; try { await run(d); d.close(); } catch (er) { err.textContent = er.message; if (go) go.disabled = false; } });
+    document.body.appendChild(d); d.showModal(); if (ready) ready(d, err);
+    addEventListener('hashchange', () => d.close(), { once: true });
+  }
+  const gForm = (g) => `<label class="f">이름<input type="text" name="nm" maxlength="30" required value="${esc(g ? g.name : '')}" placeholder="예: 수학 동아리"></label>
+    <label class="f">소개 (선택)<input type="text" name="ds" maxlength="200" value="${esc(g ? g.descr : '')}"></label>
+    <label class="f">가입 방식<select name="op"><option value="">초대 코드가 있어야 가입</option><option value="1" ${g && g.is_open ? 'selected' : ''}>누구나 가입 (목록에 공개)</option></select></label>`;
+  const gVal = (d) => { const f = d.querySelector('form').elements; return { nm: f.nm.value.trim(), ds: f.ds.value.trim(), op: !!f.op.value }; };
+  const askJoin = () => modal('초대 코드로 가입', '<label class="f">초대 코드<input type="text" name="c" class="codein" maxlength="8" required autocomplete="off" autocapitalize="characters" placeholder="8자리"></label>', '가입', async (d) => { const id = await G('group_join_code', { c: d.querySelector('[name=c]').value }); A.toast('가입했습니다.'); location.hash = '#group-' + id; });
+  const askNew = () => modal('그룹 만들기', gForm(null), '만들기', async (d) => { location.hash = '#group-' + (await G('group_create', gVal(d))); });
   views.groups = async () => {
     if (needServer()) return;
-    A.view.innerHTML = `<h1 class="pt">그룹</h1><p class="sub">학교, 동아리, 친구끼리 모여 그룹 안에서 순위를 겨룹니다.</p>
-      ${C.canWrite ? `<div class="gtop"><section class="panel"><div class="ph"><h2>초대 코드로 가입</h2></div><form class="row" id="gjf"><input type="text" id="gc" maxlength="12" placeholder="초대 코드 8자리" aria-label="초대 코드" autocomplete="off"><button class="btn pri" type="submit">가입</button></form></section>
-      <details class="panel"><summary><b>그룹 만들기</b></summary><div style="margin-top:14px">${gForm(null)}<div class="row" style="margin-top:14px"><button class="btn pri" id="gmk" type="button">만들기</button></div></div></details></div>`
-      : '<div class="panel" style="margin-bottom:20px"><a href="#login">로그인</a>하면 그룹을 만들거나 가입할 수 있습니다.</div>'}
-      <div id="glist"><p class="muted">불러오는 중…</p></div>`;
-    const f = document.getElementById('gjf');
-    if (f) f.addEventListener('submit', async (e) => { e.preventDefault(); const c = document.getElementById('gc').value.trim(); if (!c) { A.toast('초대 코드를 넣어 주세요.'); return; } try { const id = await A.net.group('group_join_code', { c }); A.toast('가입했습니다.'); location.hash = '#group-' + id; } catch (er) { gErr(er); } });
-    const mk = document.getElementById('gmk');
-    if (mk) mk.addEventListener('click', async () => { const v = gRead(); if (!v) return; mk.disabled = true; try { location.hash = '#group-' + (await A.net.group('group_create', v)); } catch (er) { gErr(er); mk.disabled = false; } });
-    let gs; try { gs = await A.net.group('group_list'); } catch (e) { gs = e; }
+    A.view.innerHTML = `<div class="ghead"><div><h1 class="pt">그룹</h1><p class="sub">함께 미션을 풀고 그룹 안에서 순위를 겨룹니다.</p></div>${C.canWrite ? '<div class="row"><button class="btn" id="gj" type="button">초대 코드로 가입</button><button class="btn pri" id="gm" type="button">그룹 만들기</button></div>' : '<a class="btn pri" href="#login">로그인하고 시작하기</a>'}</div><div id="glist"><p class="muted">불러오는 중…</p></div>`;
+    if (C.canWrite) { document.getElementById('gj').addEventListener('click', askJoin); document.getElementById('gm').addEventListener('click', askNew); }
+    let gs; try { gs = await G('group_list'); } catch (e) { gs = e; }
     const box = document.getElementById('glist'); if (!box) return;
     if (gs instanceof Error) { box.innerHTML = `<div class="panel empty">${esc(gs.message)}</div>`; return; }
-    const card = (g) => `<a class="panel crow" href="#group-${g.id}"><span class="cst ${g.is_open ? 'soon' : ''}">${g.is_open ? '공개' : '비공개'}</span><b>${esc(g.name)}</b><span class="small muted">${g.n}명 · 그룹장 ${esc(g.owner)}${g.descr ? ' · ' + esc(g.descr) : ''}</span></a>`;
+    const card = (g) => `<a class="panel gcard" href="#group-${g.id}"><b>${esc(g.name)}</b><p>${esc(g.descr) || '<span class="muted">소개가 없습니다.</span>'}</p><span class="small muted">${g.n}명 · 그룹장 ${esc(g.owner)}${g.is_open ? '' : ' · 초대 전용'}</span></a>`;
     const my = gs.filter((g) => g.joined), ot = gs.filter((g) => !g.joined);
-    box.innerHTML = `<h2 class="gh">내 그룹</h2><div class="grid">${my.length ? my.map(card).join('') : '<div class="panel empty">아직 가입한 그룹이 없습니다.</div>'}</div>${ot.length ? `<h2 class="gh">${C.admin ? '다른 그룹' : '공개 그룹'}</h2><div class="grid">${ot.map(card).join('')}</div>` : ''}`;
+    box.innerHTML = `<h2 class="gh">내 그룹</h2>${my.length ? `<div class="ggrid">${my.map(card).join('')}</div>` : '<div class="panel empty">아직 가입한 그룹이 없습니다. 초대 코드가 있으면 바로 들어갈 수 있습니다.</div>'}${ot.length ? `<h2 class="gh">${C.admin ? '다른 그룹' : '공개 그룹'}</h2><div class="ggrid">${ot.map(card).join('')}</div>` : ''}`;
   };
+
+  /* 미션 진행: 지정 문제는 마감 전에 맞힌 것(미리 푼 것 포함), 목표 개수는 기간 안에 새로 맞힌 것만 센다 */
+  function mDone(m, solved) {
+    const ok = new Set(solved.filter(([pid, at, auto]) => at <= m.due && (m.pids.length ? m.pids.includes(pid) : !auto && at >= m.start && (A.byId(pid) || { lv: 0 }).lv >= m.min_lv)).map((x) => x[0]));
+    const all = m.pids.length || m.need;
+    return { ok, n: Math.min(ok.size, all), all, full: ok.size >= all };
+  }
+  const dleft = (t) => { const ms = t - Date.now(); return ms < 0 ? '마감' : ms < 3600000 ? Math.ceil(ms / 60000) + '분 남음' : ms < 86400000 ? Math.floor(ms / 3600000) + '시간 남음' : Math.floor(ms / 86400000) + '일 남음'; };
+  const pbar = (x) => `<span class="mbar${x.full ? ' full' : ''}" role="img" aria-label="${x.all}개 중 ${x.n}개"><i style="width:${Math.round(100 * x.n / x.all)}%"></i></span>`;
+  function missionCard(m, solved, own) {
+    const me = A.net.me && A.net.me.handle, over = m.due < Date.now(), mine = solved[me] ? mDone(m, solved[me]) : null;
+    const rows = Object.entries(solved).map(([h, s]) => ({ h, x: mDone(m, s) })).sort((a, b) => b.x.n - a.x.n || a.h.localeCompare(b.h)), fin = rows.filter((r) => r.x.full).length;
+    return `<article class="mission${over ? ' over' : ''}"><div class="mtop"><h3>${esc(m.title)}</h3><span class="mdue${!over && m.due - Date.now() < 86400000 ? ' hot' : ''}">${dleft(m.due)}</span></div>
+      <p class="small muted">${m.pids.length ? `지정 문제 ${m.pids.length}개` : `${esc(A.M.levelOf(m.min_lv).label)} 이상 ${m.need}문제 새로 풀기`} · ${A.fmtTime(m.due)}까지</p>
+      ${m.pids.length ? `<div class="mprobs">${m.pids.map((id) => { const p = A.byId(id), d = mine && mine.ok.has(id); return `<a href="#p-${id}" class="${d ? 'done' : ''}">${p ? A.badge(p.lv) : ''}<span>${p ? A.inline(p.title) : id + '번'}</span>${d ? '<b aria-label="맞힘">✓</b>' : ''}</a>`; }).join('')}</div>` : ''}
+      ${mine ? `<div class="mme"><span>${mine.full ? '완료' : '내 진행'}</span>${pbar(mine)}<b>${mine.n} / ${mine.all}</b></div>` : ''}
+      <details><summary>멤버 현황 · ${rows.length}명 중 ${fin}명 완료</summary><div class="mrows">${rows.map((r) => `<div class="${r.h === me ? 'mine' : ''}"><span>${esc(r.h)}</span>${pbar(r.x)}<b>${r.x.n}</b></div>`).join('')}</div></details>
+      ${own ? `<div class="row mact"><button class="linkbtn" data-me="${m.id}">고치기</button><button class="linkbtn" data-md="${m.id}">지우기</button></div>` : ''}</article>`;
+  }
+  function missionForm(gid, m, done) {
+    const pad = (n) => String(n).padStart(2, '0'), t = m ? new Date(m.due) : (() => { const x = new Date(Date.now() + 7 * 86400000); x.setHours(23, 59, 0, 0); return x; })();
+    const loc = `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}T${pad(t.getHours())}:${pad(t.getMinutes())}`, cnt = !!m && !m.pids.length;
+    modal(m ? '미션 고치기' : '미션 만들기', `<label class="f">제목<input type="text" name="t" maxlength="60" required value="${esc(m ? m.title : '')}" placeholder="예: 이번 주 적분 5문제"></label>
+      <label class="f">방식<select name="k"><option value="set">정해진 문제 풀기</option><option value="cnt" ${cnt ? 'selected' : ''}>기간 안에 몇 문제 풀기</option></select></label>
+      <div data-k="set"><label class="f">문제 번호 (쉼표나 띄어쓰기로 구분)<input type="text" name="ps" inputmode="numeric" value="${m ? m.pids.join(', ') : ''}" placeholder="1001, 1002, 1003"></label><div class="mfound"></div></div>
+      <div data-k="cnt" class="two"><label class="f">문제 수<input type="number" name="nd" min="1" max="500" value="${cnt ? m.need : 5}"></label><label class="f">난이도<select name="lv">${A.M.LEVELS.map((L) => `<option value="${L.lv}" ${cnt && m.min_lv === L.lv ? 'selected' : ''}>${esc(L.label)} 이상</option>`).join('')}</select></label></div>
+      <label class="f">마감<input type="datetime-local" name="du" required value="${loc}"></label>`, m ? '저장' : '만들기', async (d) => {
+      const f = d.querySelector('form').elements, set = f.k.value === 'set', ps = set ? [...new Set((f.ps.value.match(/\d+/g) || []).map(Number))] : [];
+      const bad = ps.filter((x) => !A.byId(x));
+      if (set && !ps.length) throw new Error('문제 번호를 하나 이상 넣어 주세요.');
+      if (bad.length) throw new Error('없는 문제 번호입니다: ' + bad.join(', '));
+      if (ps.length > 50) throw new Error('문제는 50개까지 넣을 수 있습니다.');
+      await G('group_mission_save', { g: gid, m: m ? m.id : null, t: f.t.value.trim(), ps, nd: set ? 0 : +f.nd.value, lv: set ? 1 : +f.lv.value, du: new Date(f.du.value).toISOString() });
+      done();
+    }, (d) => {
+      const f = d.querySelector('form').elements;
+      const draw = () => {
+        d.querySelectorAll('[data-k]').forEach((x) => (x.hidden = x.dataset.k !== f.k.value));
+        d.querySelector('.mfound').innerHTML = [...new Set((f.ps.value.match(/\d+/g) || []).map(Number))].slice(0, 50).map((id) => { const p = A.byId(id); return `<div>${p ? A.badge(p.lv) + ' ' + A.inline(p.title) : `<span class="muted">${id}번: 없는 문제</span>`}</div>`; }).join('');
+      };
+      f.k.addEventListener('change', draw); f.ps.addEventListener('input', draw); draw();
+    });
+  }
+
   views.group = async (id) => {
     if (needServer()) return;
-    const here = () => location.hash === '#group-' + id;
-    A.view.innerHTML = '<p class="muted">불러오는 중…</p>';
-    let g, all; try { [g, all] = await Promise.all([A.net.group('group_view', { g: +id }), A.net.ranking()]); } catch (e) { if (here()) A.view.innerHTML = `<div class="panel empty">${esc(e.message)} <a href="#groups">그룹 목록</a></div>`; return; }
+    const gid = +id, here = () => location.hash === '#group-' + id;
+    if (!A.view.querySelector(`[data-group="${id}"]`)) A.view.innerHTML = '<p class="muted">불러오는 중…</p>';
+    let g, all, ms; try { [g, all, ms] = await Promise.all([G('group_view', { g: gid }), A.net.ranking(), G('group_mission_list', { g: gid })]); } catch (e) { if (here()) A.view.innerHTML = `<div class="panel empty">${esc(e.message)} <a href="#groups">그룹 목록</a></div>`; return; }
     if (!here()) return;
     if (!g) { A.view.innerHTML = '<div class="panel empty">없는 그룹이거나 볼 수 없는 그룹입니다. <a href="#groups">그룹 목록</a></div>'; return; }
-    const hs = new Map(g.members.map((m) => [m.handle, m])), rows = A.rankRows(all.filter((u) => hs.has(u.handle))), own = g.is_owner || C.admin;
-    A.view.innerHTML = `<p class="small"><a href="#groups">← 그룹 목록</a></p>
-      <section class="panel chead"><div><span class="cst ${g.is_open ? 'soon' : ''}">${g.is_open ? '공개' : '비공개'}</span><h1 class="ptitle">${esc(g.name)}</h1><p class="small muted">${g.members.length}명 · 그룹장 ${esc(g.owner)}</p>${g.descr ? `<p>${esc(g.descr)}</p>` : ''}</div>
-      <div class="row">${!g.joined && g.is_open && C.canWrite ? '<button class="btn pri" id="gin">가입하기</button>' : ''}${g.joined && !g.is_owner ? '<button class="btn sm del" id="gout">탈퇴</button>' : ''}</div></section>
-      ${g.code ? `<section class="panel gcode"><div><span class="small muted">초대 코드</span><b>${esc(g.code)}</b></div><div class="row"><button class="btn sm" id="gcp">복사</button><button class="btn sm" id="gnc">새 코드로 바꾸기</button></div></section>` : ''}
-      <section class="panel" style="margin-top:20px"><div class="ph"><h2>그룹 랭킹</h2></div><div class="scroll"><table class="stack"><thead><tr><th>순위</th><th>아이디</th><th>티어</th><th>레이팅</th><th>푼 문제</th>${own ? '<th></th>' : ''}</tr></thead><tbody>
-      ${rows.map((x, i) => `<tr class="${A.net.me && A.net.me.handle === x.h ? 'mine' : ''}"><td class="n">${i + 1}</td><td><a href="#u/${encodeURIComponent(x.h)}"><b>${esc(x.h)}</b></a>${x.h === g.owner ? ' <span class="chip">그룹장</span>' : ''}</td><td>${x.chip}</td><td>${x.r.total.toLocaleString()}</td><td>${x.r.solved}</td>${own ? `<td>${x.h === g.owner ? '' : `<button class="btn sm del" data-gk="${esc(x.h)}">내보내기</button>`}</td>` : ''}</tr>`).join('')}</tbody></table></div></section>
-      ${own ? `<details class="panel" style="margin-top:20px"><summary><b>그룹 관리</b></summary><div style="margin-top:14px">${gForm(g)}<div class="row" style="margin-top:14px"><button class="btn pri sm" id="gsv">저장</button><button class="btn sm del" id="gdl">그룹 삭제</button></div></div></details>` : ''}`;
-    const on = (k, fn, arm) => { const b = document.getElementById(k); if (!b) return; const run = async () => { try { await fn(); } catch (e) { gErr(e); } }; if (arm) A.armDelete(b, run); else b.addEventListener('click', run); };
+    const hs = new Set(g.members.map((m) => m.handle)), rows = A.rankRows(all.filter((u) => hs.has(u.handle))), own = g.is_owner || C.admin;
+    const list = ms ? ms.missions : [], live = list.filter((m) => m.due >= Date.now()), past = list.filter((m) => m.due < Date.now()).reverse();
+    const cards = (a) => a.map((m) => missionCard(m, ms.solved, own)).join('');
+    A.view.innerHTML = `<div data-group="${id}"><p class="small"><a href="#groups">← 그룹 목록</a></p>
+      <div class="ghead"><div><h1 class="pt">${esc(g.name)}</h1><p class="sub">${g.descr ? esc(g.descr) + '<br>' : ''}<span class="small">${g.members.length}명 · 그룹장 ${esc(g.owner)}${g.is_open ? '' : ' · 초대 전용'}</span></p></div>
+      <div class="row">${!g.joined && g.is_open && C.canWrite ? '<button class="btn pri" id="gin">가입하기</button>' : ''}${own ? '<button class="btn" id="gset">그룹 설정</button>' : ''}${g.joined && !g.is_owner ? '<button class="btn del" id="gout">탈퇴</button>' : ''}</div></div>
+      <div class="cols"><section class="panel"><div class="ph"><h2>미션</h2>${own ? '<button class="btn sm pri" id="mnew">미션 만들기</button>' : ''}</div>
+        ${!ms ? '<div class="empty">그룹에 가입하면 미션을 볼 수 있습니다.</div>' : live.length ? cards(live) : `<div class="empty">진행 중인 미션이 없습니다.${own ? ' 문제를 정해 첫 미션을 만들어 보세요.' : ''}</div>`}
+        ${past.length ? `<details class="mpast"><summary>지난 미션 ${past.length}개</summary>${cards(past)}</details>` : ''}</section>
+      <aside class="side">${g.code ? `<div class="panel gcode"><span class="small muted">초대 코드</span><b>${esc(g.code)}</b><button class="btn sm" id="gcp">복사</button></div>` : ''}
+        <div class="panel"><div class="ph"><h2>그룹 랭킹</h2></div><table class="mini"><tbody>${rows.map((x, i) => `<tr class="${A.net.me && A.net.me.handle === x.h ? 'mine' : ''}"><td>${i + 1}</td><td><a href="#u/${encodeURIComponent(x.h)}">${esc(x.h)}</a></td><td>${x.chip}</td><td>${x.r.total.toLocaleString()}</td></tr>`).join('')}</tbody></table></div></aside></div></div>`;
     const again = () => views.group(id);
-    on('gin', async () => { await A.net.group('group_join', { g: +id }); A.toast('가입했습니다.'); again(); });
-    on('gout', async () => { await A.net.group('group_leave', { g: +id }); A.toast('탈퇴했습니다.'); location.hash = '#groups'; }, true);
+    const on = (k, fn, arm) => { const b = document.getElementById(k); if (!b) return; const run = async () => { try { await fn(); } catch (e) { A.toast(e.message); } }; if (arm) A.armDelete(b, run); else b.addEventListener('click', run); };
+    on('gin', async () => { await G('group_join', { g: gid }); A.toast('가입했습니다.'); again(); });
+    on('gout', async () => { await G('group_leave', { g: gid }); A.toast('탈퇴했습니다.'); location.hash = '#groups'; }, true);
     on('gcp', async () => { try { await navigator.clipboard.writeText(g.code); } catch (e) { throw new Error('복사하지 못했습니다. 코드를 직접 적어 주세요.'); } A.toast('초대 코드를 복사했습니다.'); });
-    on('gnc', async () => { await A.net.group('group_new_code', { g: +id }); A.toast('코드를 바꿨습니다. 예전 코드로는 가입할 수 없습니다.'); again(); });
-    on('gsv', async () => { const v = gRead(); if (!v) return; await A.net.group('group_save', Object.assign({ g: +id }, v)); A.toast('저장했습니다.'); again(); });
-    on('gdl', async () => { await A.net.group('group_delete', { g: +id }); A.toast('그룹을 지웠습니다.'); location.hash = '#groups'; }, true);
-    A.view.querySelectorAll('[data-gk]').forEach((b) => A.armDelete(b, async () => { try { await A.net.group('group_kick', { g: +id, h: b.dataset.gk }); again(); } catch (e) { gErr(e); } }));
+    on('mnew', () => missionForm(gid, null, () => { A.toast('미션을 만들었습니다.'); again(); }));
+    A.view.querySelectorAll('[data-me]').forEach((b) => b.addEventListener('click', () => missionForm(gid, list.find((m) => m.id === +b.dataset.me), () => { A.toast('저장했습니다.'); again(); })));
+    A.view.querySelectorAll('[data-md]').forEach((b) => A.armDelete(b, async () => { try { await G('group_mission_delete', { g: gid, m: +b.dataset.md }); again(); } catch (e) { A.toast(e.message); } }));
+    on('gset', () => modal('그룹 설정', `${gForm(g)}<div class="gmem"><span class="small muted">멤버</span>${g.members.map((m) => `<div><span>${esc(m.handle)}</span>${m.handle === g.owner ? '<span class="small muted">그룹장</span>' : `<button class="btn sm del" type="button" data-gk="${esc(m.handle)}">내보내기</button>`}</div>`).join('')}</div>
+      <div class="row"><button class="btn sm" type="button" data-gn>초대 코드 바꾸기</button><button class="btn sm del" type="button" data-gd>그룹 삭제</button></div>`, '저장', async (d) => { await G('group_save', Object.assign({ g: gid }, gVal(d))); A.toast('저장했습니다.'); again(); }, (d, err) => {
+      const act = async (fn) => { try { await fn(); } catch (e) { err.textContent = e.message; } };
+      d.querySelectorAll('[data-gk]').forEach((b) => A.armDelete(b, () => act(async () => { await G('group_kick', { g: gid, h: b.dataset.gk }); b.closest('div').remove(); again(); })));
+      A.armDelete(d.querySelector('[data-gn]'), () => act(async () => { await G('group_new_code', { g: gid }); d.close(); A.toast('코드를 바꿨습니다. 예전 코드로는 가입할 수 없습니다.'); again(); }));
+      A.armDelete(d.querySelector('[data-gd]'), () => act(async () => { await G('group_delete', { g: gid }); A.toast('그룹을 지웠습니다.'); location.hash = '#groups'; }));
+    }));
   };
 
   return {
