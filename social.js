@@ -679,21 +679,22 @@ window.MOJExt = (() => {
 
   /* ── 그룹 채팅 ── */
   const gTab = {};
-  const readKey = (g) => 'moj-gread-' + C.uid + '-' + g;
+  const readKey = (g) => (String(g).startsWith('dm:') ? 'moj-read-' : 'moj-gread-') + C.uid + '-' + g;
   const lastRead = (g) => { try { return +localStorage.getItem(readKey(g)) || 0; } catch (e) { return 0; } };
   const setRead = (g, id) => { try { if (id > lastRead(g)) localStorage.setItem(readKey(g), id); } catch (e) { /* 저장 불가 */ } };
   /* 본문: 수식, #문제번호, 주소를 살린다 */
   const chatText = (t) => t.split(/(\$[^$\n]+\$|https?:\/\/[^\s<>"']+|#\d{4,6}(?!\d))/).map((x) => {
     if (/^https?:\/\//.test(x)) return `<a href="${esc(x)}" target="_blank" rel="noopener noreferrer">${esc(x)}</a>`;
     const p = /^#\d+$/.test(x) && A.byId(+x.slice(1));
-    return p ? `<a class="cprob" href="#p-${p.id}">${A.badge(p.lv)} ${A.inline(p.title)}</a>` : x.split('\n').map(A.inline).join('<br>');
+    return p ? `<a class="cprob" href="#p-${p.id}">${A.badge(p.lv)}<span>${A.inline(p.title)}</span></a>` : x.split('\n').map(A.inline).join('<br>');
   }).join('');
   let chatOff = null;
-  function chatPane(gid, first, isOwner, onUnread) {
+  /* T: {key, load(before), say(글), unsay(번호), watch(cb), canDel} — 그룹 채팅과 친구 채팅이 같은 창을 쓴다 */
+  function chatPane(box, T, first, onUnread) {
     if (chatOff) chatOff();
-    const me = A.net.me && A.net.me.handle, box = document.getElementById('gchat'), S = { ms: first, more: first.length === 50, busy: false };
-    box.innerHTML = `<div class="clog" role="log" aria-label="그룹 채팅" tabindex="0"></div><button class="btn sm cnew" type="button" hidden>새 메시지 보기</button>
-      <form class="csend"><textarea rows="1" maxlength="1000" placeholder="메시지 보내기" aria-label="메시지"></textarea><button class="btn pri" type="submit">보내기</button></form><p class="small muted chint">$수식$과 #문제번호를 쓸 수 있습니다.</p>`;
+    const gid = T.key, me = A.net.me && A.net.me.handle, S = { ms: first, more: first.length === 50, busy: false };
+    box.innerHTML = `<div class="clog" role="log" aria-label="채팅" tabindex="0"></div><button class="btn sm cnew" type="button" hidden>새 메시지 보기</button>
+      <div class="cprev" hidden></div><div class="ctools"><button class="btn sm" type="button" data-math>수식 넣기</button><button class="btn sm" type="button" data-prob>문제 공유</button></div><form class="csend"><textarea rows="1" maxlength="1000" placeholder="메시지 보내기" aria-label="메시지"></textarea><button class="btn pri" type="submit">보내기</button></form>`;
     const log = box.querySelector('.clog'), nw = box.querySelector('.cnew'), ta = box.querySelector('textarea'), go = box.querySelector('.csend button');
     const open = () => !box.hidden && !document.hidden, top = () => (S.ms.length ? S.ms[S.ms.length - 1].id : 0), atEnd = () => log.scrollHeight - log.scrollTop - log.clientHeight < 60;
     const unread = () => { if (open() && atEnd()) setRead(gid, top()); const r = lastRead(gid); onUnread(S.ms.filter((m) => m.id > r && m.by !== me && !m.gone).length); };
@@ -703,18 +704,18 @@ window.MOJExt = (() => {
       let pv = null;
       log.innerHTML = (S.more ? '<button class="btn sm cmore" type="button">이전 메시지 보기</button>' : '') + (S.ms.length ? S.ms.map((m) => {
         const nd = !pv || day(pv.at) !== day(m.at), same = !nd && pv.by === m.by && m.at - pv.at < 300000, my = m.by === me; pv = m;
-        return `${nd ? `<div class="cday"><span>${day(m.at)}</span></div>` : ''}<div class="cm${my ? ' my' : ''}${same ? ' same' : ''}">${same || my ? '' : `<a class="cby" href="#u/${encodeURIComponent(m.by)}">${esc(m.by)}</a>`}<div class="cl"><div class="cb${m.gone ? ' gone' : ''}">${m.gone ? '지운 메시지입니다' : chatText(m.body)}</div><span class="ct">${hm(m.at)}${!m.gone && (my || isOwner) ? `<button class="linkbtn" type="button" data-cd="${m.id}">지우기</button>` : ''}</span></div></div>`;
+        return `${nd ? `<div class="cday"><span>${day(m.at)}</span></div>` : ''}<div class="cm${my ? ' my' : ''}${same ? ' same' : ''}">${same || my ? '' : `<a class="cby" href="#u/${encodeURIComponent(m.by)}">${esc(m.by)}</a>`}<div class="cl"><div class="cb${m.gone ? ' gone' : ''}">${m.gone ? '지운 메시지입니다' : chatText(m.body)}</div><span class="ct">${hm(m.at)}${!m.gone && (my || T.canDel) ? `<button class="linkbtn" type="button" data-cd="${m.id}">지우기</button>` : ''}</span></div></div>`;
       }).join('') : '<div class="empty">아직 메시지가 없습니다. 첫 인사를 남겨 보세요.</div>');
       log.scrollTop = keep ? log.scrollHeight : log.scrollHeight - y;
       if (atEnd()) nw.hidden = true;
-      log.querySelectorAll('[data-cd]').forEach((b) => A.armDelete(b, async () => { try { await G('group_unsay', { g: gid, m: +b.dataset.cd }); await pull(); } catch (e) { A.toast(e.message); } }));
-      const mr = log.querySelector('.cmore'); if (mr) mr.addEventListener('click', async () => { mr.disabled = true; try { const o = await G('group_chat', { g: gid, before: S.ms[0].id }); S.more = o.length === 50; S.ms = o.concat(S.ms); const h = log.scrollHeight; draw(); log.scrollTop = log.scrollHeight - h; } catch (e) { A.toast(e.message); mr.disabled = false; } });
+      log.querySelectorAll('[data-cd]').forEach((b) => A.armDelete(b, async () => { try { await T.unsay(+b.dataset.cd); await pull(); } catch (e) { A.toast(e.message); } }));
+      const mr = log.querySelector('.cmore'); if (mr) mr.addEventListener('click', async () => { mr.disabled = true; try { const o = await T.load(S.ms[0].id); S.more = o.length === 50; S.ms = o.concat(S.ms); const h = log.scrollHeight; draw(); log.scrollTop = log.scrollHeight - h; } catch (e) { A.toast(e.message); mr.disabled = false; } });
       unread();
     };
     const pull = async (end) => {
       if (S.busy) { S.again = true; return; } S.busy = true;
       try {
-        const n = await G('group_chat', { g: gid }), was = top(), old = JSON.stringify(S.ms);
+        const n = await T.load(), was = top(), old = JSON.stringify(S.ms);
         S.ms = (n.length === 50 ? S.ms.filter((m) => m.id < n[0].id) : []).concat(n);
         if (JSON.stringify(S.ms) !== old || end) { const far = !end && !atEnd() && top() > was; draw(end); if (far && open()) nw.hidden = false; }
       } catch (e) { /* 다음에 다시 */ }
@@ -723,20 +724,121 @@ window.MOJExt = (() => {
     log.addEventListener('scroll', () => { if (atEnd()) { nw.hidden = true; unread(); } });
     nw.addEventListener('click', () => { log.scrollTop = log.scrollHeight; });
     const grow = () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight + 2, 140) + 'px'; };
-    ta.addEventListener('input', grow);
+    /* 수식이나 문제 번호가 들어 있으면 보내기 전에 어떻게 보일지 보여 준다 */
+    const pvw = box.querySelector('.cprev'), prev = () => { const on = /\$[^$\n]+\$|#\d{4,6}/.test(ta.value); pvw.hidden = !on; if (on) pvw.innerHTML = chatText(ta.value); };
+    const put = (t) => { const a = ta.selectionStart, v = ta.value, l = v.slice(0, a), r = v.slice(ta.selectionEnd), x = (l && !/\s$/.test(l) ? ' ' : '') + t + ' '; ta.value = l + x + r; ta.selectionStart = ta.selectionEnd = a + x.length; grow(); prev(); ta.focus(); };
+    ta.addEventListener('input', () => { grow(); prev(); });
+    box.querySelector('[data-math]').addEventListener('click', () => askMath(put));
+    box.querySelector('[data-prob]').addEventListener('click', () => askProblem((p) => put('#' + p.id)));
     const touch = matchMedia('(pointer:coarse)').matches;
     ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229 && !touch) { e.preventDefault(); box.querySelector('form').requestSubmit(); } });
     box.querySelector('form').addEventListener('submit', async (e) => {
       e.preventDefault(); const b = ta.value.trim(); if (!b || go.disabled) return; go.disabled = true;
-      try { await G('group_say', { g: gid, b }); ta.value = ''; grow(); await pull(true); } catch (er) { A.toast(er.message); }
+      try { await T.say(b); ta.value = ''; grow(); prev(); await pull(true); } catch (er) { A.toast(er.message); }
       go.disabled = false; ta.focus();
     });
-    const off = A.net.groupWatch(gid, () => pull()), vis = () => { if (!document.hidden) pull(); };
+    const off = T.watch(() => pull()), vis = () => { if (!document.hidden) pull(); };
     const t = setInterval(() => { if (!document.body.contains(box)) { if (chatOff) chatOff(); } else if (!document.hidden) pull(); }, 10000);
     document.addEventListener('visibilitychange', vis);
     chatOff = () => { clearInterval(t); document.removeEventListener('visibilitychange', vis); off(); chatOff = null; };
     draw(true);
     return { show: () => { log.scrollTop = log.scrollHeight; unread(); } };
+  }
+
+  const groupT = (gid, canDel) => ({ key: gid, canDel, load: (before) => G('group_chat', before ? { g: gid, before } : { g: gid }), say: (b) => G('group_say', { g: gid, b }), unsay: (m) => G('group_unsay', { g: gid, m }), watch: (cb) => A.net.chatWatch('group_msgs', 'gid=eq.' + gid, cb) });
+  const dmT = (h) => ({ key: 'dm:' + h, canDel: false, load: (before) => G('dm_chat', before ? { h, before } : { h }), say: (b) => G('dm_say', { h, b }), unsay: (m) => G('dm_unsay', { m }), watch: (cb) => A.net.chatWatch('dms', '', cb) });
+  function askMath(done) {
+    let mf;
+    modal('수식 넣기', '<div class="mslot"></div>', '넣기', async () => { const v = mf.getValue2().replace(/\$/g, '').replace(/\n/g, ' ').trim(); if (!v) throw new Error('수식을 입력해 주세요.'); setTimeout(() => done('$' + v + '$'), 0); }, (d) => {
+      const sl = d.querySelector('.mslot'); mf = A.mathField('', () => d.querySelector('form').requestSubmit()); mf.setAttribute('aria-label', '수식'); sl.appendChild(mf); A.attachKeypad([mf], sl); setTimeout(() => mf.focus(), 50);
+    });
+  }
+  function askProblem(done) {
+    modal('문제 공유', '<label class="f">번호, 제목, 단원으로 찾기<input type="search" name="q" autocomplete="off"></label><div class="plist" role="list"></div>', '', null, (d) => {
+      const q = d.querySelector('[name=q]'), box = d.querySelector('.plist');
+      const draw = () => {
+        const t = q.value.trim().toLowerCase(), all = A.db().problems;
+        const ls = (t ? all.filter((p) => String(p.id).startsWith(t) || p.title.toLowerCase().includes(t) || (p.units || []).concat(p.subject || '').some((u) => u.toLowerCase().includes(t))) : A.db().subs.filter((x) => !(x.ans && x.ans.auto)).slice(-40).reverse().map((x) => A.byId(x.pid)).filter((p, i, a) => p && a.indexOf(p) === i)).slice(0, 30);
+        box.innerHTML = (t ? '' : '<p class="small muted">최근에 제출한 문제</p>') + (ls.length ? ls.map((p) => `<button type="button" data-p="${p.id}">${A.badge(p.lv)}<span>${A.inline(p.title)}</span><small class="muted">${p.id}</small></button>`).join('') : `<p class="muted">${t ? '찾은 문제가 없습니다.' : '아직 없습니다. 위에서 찾아 보세요.'}</p>`);
+      };
+      box.addEventListener('click', (e) => { const b = e.target.closest('[data-p]'); if (!b) return; d.close(); done(A.byId(+b.dataset.p)); });
+      q.addEventListener('input', draw); draw(); q.focus();
+    });
+  }
+  /* 문제 화면의 공유 버튼: 친구나 그룹 채팅으로 보낸다 */
+  async function shareProblem(p) {
+    let f = { friends: [] }, gs = [];
+    try { [f, gs] = await Promise.all([G('friend_list').catch(() => f), G('group_list').catch(() => [])]); } catch (e) { /* 아래에서 안내 */ }
+    gs = gs.filter((g) => g.joined);
+    const none = !f.friends.length && !gs.length, chat = (n, k, t) => `<label class="shr"><input type="radio" name="to" value="${esc(k)}"><span>${esc(n)}</span><small class="muted">${t}</small></label>`;
+    modal('문제 공유', `<div class="cprob one">${A.badge(p.lv)}<span>${A.inline(p.title)}</span></div>${none ? '<p class="muted">보낼 친구나 그룹이 없습니다. 친구 탭에서 친구를 추가해 보세요.</p>' : `<div class="plist">${f.friends.map((x) => chat(x.handle, 'd' + x.handle, '친구')).join('')}${gs.map((g) => chat(g.name, 'g' + g.id, '그룹')).join('')}</div><label class="f">한마디 (선택)<input type="text" name="m" maxlength="500"></label>`}`, none ? '' : '보내기', async (d) => {
+      const el = d.querySelector('form').elements, to = el.to.value; if (!to) throw new Error('보낼 곳을 골라 주세요.');
+      const b = ('#' + p.id + ' ' + el.m.value).trim(), k = to.slice(1);
+      if (to[0] === 'd') await G('dm_say', { h: k, b }); else await G('group_say', { g: +k, b });
+      A.toast('보냈습니다.');
+    });
+  }
+
+  /* ── 친구 ── */
+  let FR = null;
+  const fNew = (x) => x.got > lastRead('dm:' + x.handle);
+  function drawBadge() {
+    const n = FR ? FR.asked.length + FR.friends.filter(fNew).length : 0;
+    document.querySelectorAll('header [data-nav=friends], #mbtn').forEach((a) => { let b = a.querySelector('.gun'); if (!n) { if (b) b.remove(); return; } if (!b) { b = document.createElement('b'); b.className = 'gun'; a.append(' ', b); } b.textContent = n; b.setAttribute('aria-label', '새 소식 ' + n + '개'); });
+  }
+  async function loadFriends() { FR = await G('friend_list'); drawBadge(); return FR; }
+  function watchFriends() {
+    const go = () => { if (C.mode === 'server' && A.net.me && !document.hidden) loadFriends().catch(() => {}); else if (!A.net.me) { FR = null; drawBadge(); } };
+    go(); setInterval(go, 60000);
+  }
+  const fRow = (x, on) => `<a class="fr${on === x.handle ? ' on' : ''}" href="#dm/${encodeURIComponent(x.handle)}"${on === x.handle ? ' aria-current="true"' : ''}><span class="fa" aria-hidden="true">${esc(x.handle[0].toUpperCase())}</span><span class="fm"><b>${esc(x.handle)}</b><small>${x.at ? (x.gone ? '지운 메시지' : (x.mine ? '나: ' : '') + esc(x.last.replace(/\$[^$]+\$/g, '[수식]').replace(/#(\d{4,6})/g, '[문제 $1]').slice(0, 60))) : '대화를 시작해 보세요'}</small></span><span class="ft">${x.at ? ago(x.at) : ''}${fNew(x) ? '<i aria-label="새 메시지"></i>' : ''}</span></a>`;
+  function fSide(on) {
+    const a = FR.asked, s = FR.sent;
+    return `${a.length ? `<div class="fsec"><h2>받은 신청 ${a.length}</h2>${a.map((h) => `<div class="fq"><a href="#u/${encodeURIComponent(h)}">${esc(h)}</a><button class="btn sm pri" data-fy="${esc(h)}">받기</button><button class="btn sm" data-fn="${esc(h)}">거절</button></div>`).join('')}</div>` : ''}
+      <div class="flist">${FR.friends.length ? FR.friends.map((x) => fRow(x, on)).join('') : '<div class="empty">아직 친구가 없습니다. 아이디로 친구를 추가해 보세요.</div>'}</div>
+      ${s.length ? `<details class="fsec"><summary>보낸 신청 ${s.length}</summary>${s.map((h) => `<div class="fq"><a href="#u/${encodeURIComponent(h)}">${esc(h)}</a><button class="btn sm" data-fc="${esc(h)}">취소</button></div>`).join('')}</details>` : ''}`;
+  }
+  const askFriend = (after) => modal('친구 추가', '<label class="f">상대 아이디<input type="text" name="h" maxlength="20" required autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="아이디를 그대로 입력"></label>', '신청 보내기', async (d) => { const r = await G('friend_ask', { h: d.querySelector('[name=h]').value.trim() }); A.toast(r === 'ok' ? '서로 신청해서 바로 친구가 됐습니다.' : '친구 신청을 보냈습니다.'); after(); });
+  async function friendsView(on) {
+    if (C.mode !== 'server') { A.view.innerHTML = '<h1 class="pt">친구</h1><div class="panel empty">친구는 온라인 사이트에서 쓸 수 있습니다.</div>'; return; }
+    if (!A.net.me) { A.view.innerHTML = '<h1 class="pt">친구</h1><div class="panel empty"><a href="#login">로그인</a>하면 친구를 추가하고 대화할 수 있습니다.</div>'; return; }
+    const at = location.hash, here = () => location.hash === at && document.getElementById('fside');
+    if (chatOff) chatOff();
+    A.view.innerHTML = `<div class="ghead fhead"><h1 class="pt">친구</h1><button class="btn pri" id="fadd" type="button">친구 추가</button></div><div class="fwrap${on ? ' dm' : ''}"><section class="panel fside" id="fside"><p class="muted" style="padding:16px">불러오는 중…</p></section><section class="panel fchat" id="fchat">${on ? '' : '<div class="empty">왼쪽에서 친구를 고르면 대화가 열립니다.</div>'}</section></div>`;
+    const side = document.getElementById('fside');
+    const draw = async () => {
+      try { await loadFriends(); } catch (e) { if (here()) side.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return false; }
+      if (!here()) return false; side.innerHTML = fSide(on); return true;
+    };
+    document.getElementById('fadd').addEventListener('click', () => askFriend(draw));
+    side.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-fy],[data-fn],[data-fc]'); if (!b) return; b.disabled = true; const x = b.dataset;
+      try { if (x.fc) await G('friend_remove', { h: x.fc }); else await G('friend_answer', { h: x.fy || x.fn, yes: !!x.fy }); if (x.fy) A.toast(`${x.fy}님과 친구가 됐습니다.`); await draw(); } catch (er) { A.toast(er.message); b.disabled = false; }
+    });
+    if (!(await draw()) || !on) return;
+    const box = document.getElementById('fchat'), f = FR.friends.find((x) => x.handle.toLowerCase() === on.toLowerCase());
+    if (!f) { box.innerHTML = `<div class="empty">${esc(on)}님과는 아직 친구가 아닙니다. <a href="#friends">친구 목록</a></div>`; return; }
+    box.innerHTML = `<div class="fbar"><a class="fback" href="#friends" aria-label="친구 목록으로">←</a><a class="fn" href="#u/${encodeURIComponent(f.handle)}">${esc(f.handle)}</a><button class="linkbtn" type="button" id="fdel">친구 끊기</button></div><div class="gchat" id="gchat"></div>`;
+    A.armDelete(document.getElementById('fdel'), async () => { try { await G('friend_remove', { h: f.handle }); A.toast('친구를 끊었습니다.'); location.hash = '#friends'; } catch (e) { A.toast(e.message); } });
+    const T = dmT(f.handle);
+    try {
+      const m = await T.load(); if (!here()) return;
+      let sum = ''; const mark = async () => { drawBadge(); const k = JSON.stringify([lastRead(T.key)]); if (k !== sum) { sum = k; await draw(); } };
+      chatPane(document.getElementById('gchat'), T, m, () => { mark(); });
+    } catch (e) { box.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+  }
+  views.friends = () => friendsView('');
+  views.dm = (h) => friendsView(h);
+  /* 다른 회원 프로필의 친구 버튼 */
+  async function friendButton(el, h) {
+    if (!A.net.me || A.net.me.handle === h) return;
+    const w = document.createElement('div'); w.className = 'row'; w.style.marginLeft = 'auto'; el.appendChild(w);
+    const draw = () => {
+      const st = FR.friends.some((x) => x.handle === h) ? 'ok' : FR.asked.includes(h) ? 'got' : FR.sent.includes(h) ? 'sent' : '';
+      w.innerHTML = st === 'ok' ? `<a class="btn sm" href="#dm/${encodeURIComponent(h)}">대화하기</a>` : st === 'sent' ? '<span class="small">친구 신청을 보냈습니다</span>' : `<button class="btn sm" type="button">${st === 'got' ? '친구 신청 받기' : '친구 추가'}</button>`;
+      const b = w.querySelector('button'); if (b) b.addEventListener('click', async () => { b.disabled = true; try { await G('friend_ask', { h }); await loadFriends(); draw(); } catch (e) { A.toast(e.message); b.disabled = false; } });
+    };
+    try { await loadFriends(); draw(); } catch (e) { w.remove(); }
   }
 
   views.group = async (id) => {
@@ -778,14 +880,15 @@ window.MOJExt = (() => {
       const tab = (t) => { gTab[id] = t; document.getElementById('gmis').hidden = t === 'c'; cb.hidden = t !== 'c'; A.view.querySelectorAll('.gtabs button').forEach((b) => b.setAttribute('aria-selected', b.dataset.t === t)); if (t === 'c' && ch) ch.show(); };
       A.view.querySelectorAll('.gtabs button').forEach((b) => b.addEventListener('click', () => { tab(b.dataset.t); if (b.dataset.t === 'c') b.parentNode.scrollIntoView({ block: 'start' }); }));
       tab(gTab[id] || 'm');
-      try { const f = await G('group_chat', { g: gid }); if (!document.body.contains(cb)) return; ch = chatPane(gid, f, g.is_owner, (n) => { un.hidden = !n; un.textContent = n >= 50 ? '50+' : n; }); } catch (e) { cb.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+      try { const f = await G('group_chat', { g: gid }); if (!document.body.contains(cb)) return; ch = chatPane(cb, groupT(gid, g.is_owner), f, (n) => { un.hidden = !n; un.textContent = n >= 50 ? '50+' : n; }); } catch (e) { cb.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
     }
   };
 
   return {
     views,
-    init(api) { A = api; if (api.online) serverInit(); else { localInit(); connect(); } },
-    userChanged() { if (C.mode === 'server') { serverUser(); rerender(); } },
+    shareProblem, friendButton,
+    init(api) { A = api; if (api.online) { serverInit(); watchFriends(); } else { localInit(); connect(); } },
+    userChanged() { if (C.mode === 'server') { serverUser(); rerender(); if (A.net.me) loadFriends().catch(() => {}); else { FR = null; drawBadge(); } } },
     noticePanelHtml,
     problemAside,
     banner: (p) => contestBanner(p),

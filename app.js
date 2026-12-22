@@ -240,6 +240,7 @@
   const sortBy = { key: 'id', dir: 1 };
   function route(keep) {
     const h = (location.hash || '#home').slice(1);
+    if (h.startsWith('dm/') && window.MOJExt) { MOJExt.arena(); document.querySelectorAll('header nav a').forEach((a) => a.classList.toggle('on', a.dataset.nav === 'friends')); drawMe(); if (keep !== true) window.scrollTo(0, 0); MOJExt.views.dm(decodeURIComponent(h.slice(3))); return; }
     if (h.startsWith('u/')) { drawMe(); if (keep !== true) window.scrollTo(0, 0); viewUser(decodeURIComponent(h.slice(2))); return; }
     if (window.MOJExt && MOJExt.arena) MOJExt.arena();
     const [name, arg] = [h.replace(/-\d+$/, ''), (h.match(/-(\d+)$/) || [])[1]];
@@ -422,7 +423,7 @@
       <div class="cols">
         <article class="panel">
           ${window.MOJExt ? MOJExt.banner(p) : ''}
-          <div class="phead"><span class="id">${p.id}번</span>${badge(p.lv)}</div>
+          <div class="phead"><span class="id">${p.id}번</span>${badge(p.lv)}${ONLINE && N.me ? '<button class="btn sm pshare" type="button" id="pshare">공유</button>' : ''}</div>
           <h1 class="ptitle">${inline(window.MOJExt && MOJExt.title ? MOJExt.title(p) : p.title)}</h1>
           ${(() => { let t = 0, a = 0; if (db.stats) { const g = db.stats.get(p.id); if (g) { t = g.tries || 0; a = g.acs || 0; } } else { const ss = subsOf(p.id); t = ss.length; a = ss.filter((s) => s.v === 'AC').length; }
             return `<div class="scroll"><table class="pinfo"><thead><tr><th>난이도</th><th>유형</th><th>제출</th><th>정답</th><th>정답 비율</th><th>태그</th></tr></thead><tbody><tr><td>${badge(p.lv)} ${L.xp} XP</td><td>${esc(J.TYPES[p.type] ? J.TYPES[p.type].name : '값')}</td><td>${t}</td><td>${a}</td><td>${t ? Math.round(100 * a / t) + '%' : '–'}</td><td>${[p.subject].concat(p.units || []).filter(Boolean).map((u) => `<span class="chip">${esc(u)}</span>`).join(' ')}</td></tr></tbody></table></div>`; })()}
@@ -443,6 +444,7 @@
         </aside>
       </div>`;
     bindRubric(p);
+    const ps = document.getElementById('pshare'); if (ps) ps.addEventListener('click', () => MOJExt.shareProblem(p));
     const slots = document.getElementById('slots');
     const fields = parts.map((part, i) => {
       const wrap = document.createElement('div');
@@ -1205,6 +1207,7 @@
       const saved = db;
       db = fakeDb((u.subs || []).map((x, i) => ({ id: i, pid: x.pid, v: x.v, at: x.at })), 0, { name: u.handle, bio: u.bio, bg: u.bg, accent: u.accent, badge: u.badge, avatar: u.avatar, banner: u.banner });
       try { viewProfile(true); } finally { db = saved; }
+      const pb = view.querySelector('.pban .pid'); if (pb && window.MOJExt) MOJExt.friendButton(pb, u.handle);
     }).catch((e) => { view.innerHTML = `<div class="panel empty">${esc(e.message)}</div>`; });
   }
 
@@ -1220,7 +1223,7 @@
 
   /* 예시 문제의 채점 옵션 자리 맞추기 */
   db.problems.forEach((p) => { if (p.opt) { p[p.type] = Object.assign({}, p.opt); if (p.type === 'form') p.expr = Object.assign({}, p.opt); } });
-  const API = { inline, db: () => db, save, byId, toast, route, renderStmt, fmtTime, badge, armDelete: armDelete2, upsertLive, solvedSet, M, view, net: N, online: ONLINE, reload, rankRows };
+  const API = { inline, db: () => db, save, byId, toast, route, renderStmt, fmtTime, badge, armDelete: armDelete2, upsertLive, solvedSet, M, view, net: N, online: ONLINE, reload, rankRows, mathField, attachKeypad };
   if (ONLINE) {
     view.innerHTML = '<div class="panel empty">서버에서 문제를 불러오는 중…</div>';
     (async () => {

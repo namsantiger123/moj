@@ -241,11 +241,12 @@ window.MOJNet = (() => {
   /* 대회: 문제 목록(시작 전엔 관리자만), 문제 비공개, 공지·질문 */
   N.group = async (fn, args) => {
     const { data, error } = await sb.rpc(fn, args || {});
-    if (error && (error.code === 'PGRST202' || /Could not find the function/i.test(error.message || ''))) throw new Error(isAdmin() ? '서버에 그룹 기능이 아직 설치되지 않았습니다. 받은 SQL 파일을 Supabase SQL Editor에서 실행해 주세요.' : '그룹 기능을 준비하고 있습니다. 잠시 뒤 다시 와 주세요.');
-    if (error) throw new Error(fail(error, '그룹 요청을 처리하지 못했습니다.' + (isAdmin() && error.message ? ' (' + error.message + ')' : '')));
+    if (error && (error.code === 'PGRST202' || /Could not find the function/i.test(error.message || ''))) throw new Error(isAdmin() ? '서버에 이 기능이 아직 설치되지 않았습니다. 마지막으로 받은 SQL 파일을 Supabase SQL Editor에서 실행해 주세요.' : '이 기능을 준비하고 있습니다. 잠시 뒤 다시 와 주세요.');
+    if (error) throw new Error(fail(error, '요청을 처리하지 못했습니다.' + (isAdmin() && error.message ? ' (' + error.message + ')' : '')));
     return data;
   };
-  N.groupWatch = (g, cb) => { const ch = sb.channel('gchat-' + g + '-' + Date.now()).on('postgres_changes', { event: '*', schema: 'public', table: 'group_msgs', filter: 'gid=eq.' + g }, cb).subscribe(); return () => sb.removeChannel(ch); };
+  /* 채팅 실시간: 읽기 권한이 있는 줄만 서버가 보내 준다 */
+  N.chatWatch = (table, filter, cb) => { const ch = sb.channel(table + '-' + Date.now() + Math.random()).on('postgres_changes', Object.assign({ event: '*', schema: 'public', table }, filter ? { filter } : {}), cb).subscribe(); return () => sb.removeChannel(ch); };
   N.entries = async () => { const r = await sb.from('contest_entries').select('cid,uid'); return r.error ? null : r.data || []; };
   N.enter = async (cid) => must(sb.from('contest_entries').insert({ cid }), '대회에 입장하지 못했습니다.');
   N.contestPids = async () => {
