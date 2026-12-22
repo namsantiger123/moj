@@ -48,7 +48,7 @@
       return `<p>${lines.map(inline).join('<br>')}</p>`;
     }).join('');
   }
-  const fmtTime = (t) => { const d = new Date(t); const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}.${p(d.getMonth() + 1)}.${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+  const fmtTime = (t) => { if (!t) return '관리자 자동'; const d = new Date(t); const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}.${p(d.getMonth() + 1)}.${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
   function badge(lv, cls = '') {
     const L = M.levelOf(lv);
     return `<span class="tb ${cls}" style="--c:${L.tier.color};--k:${L.tier.ink};--r:${L.tier.ring || 'transparent'}" title="${esc(L.label)} · ${L.xp} XP">${esc(L.short)}</span>`;
@@ -396,6 +396,7 @@
 
   /* ───────── 문제 풀기 ───────── */
   function ansHtml(a) {
+    if (a && a.auto) return '<span class="muted small">자동 정답 처리</span>';
     if (Array.isArray(a)) return a.map((x, i) => `(${i + 1}) ${tex(x)}`).join('&nbsp;&nbsp;');
     return tex(a);
   }
