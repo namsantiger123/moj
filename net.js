@@ -136,11 +136,13 @@ window.MOJNet = (() => {
       profile: { name: '손님' },
     };
     if (N.me) {
+      if (N.me.is_super) { try { await sb.rpc('claim_all_ac'); } catch (e) {} }
       const [subs, votes] = await Promise.all([
         must(sb.from('submissions').select('id,pid,answer,verdict,created_at').eq('user_id', N.user.id).order('id').limit(10000), '제출을 불러오지 못했습니다.'),
         must(sb.from('votes').select('pid,lv,units,note,at').eq('user_id', N.user.id), '의견을 불러오지 못했습니다.'),
       ]);
       d.subs = subs.map((s) => ({ id: s.id, pid: s.pid, ans: s.answer, v: s.verdict, at: Date.parse(s.created_at) }));
+      if (N.me.is_super) { const ac = new Set(d.subs.filter((x) => x.v === 'AC').map((x) => x.pid)); d.problems.forEach((p) => { if (!ac.has(p.id)) d.subs.push({ id: -p.id, pid: p.id, ans: { auto: true }, v: 'AC', at: 0 }); }); }
       votes.forEach((v) => (d.votes[v.pid] = { lv: v.lv, units: v.units || [], note: v.note || '', at: Date.parse(v.at) }));
       d.profile = { name: N.me.handle, bio: N.me.bio, bg: N.me.bg, accent: N.me.accent, badge: N.me.badge, avatar: N.me.avatar || '', banner: N.me.banner || '' };
     }
@@ -205,6 +207,7 @@ window.MOJNet = (() => {
     await must(sb.from('books').delete().not('id', 'in', '(' + keep.join(',') + ')'), '문제집을 정리하지 못했습니다.');
     await must(sb.from('books').upsert(pack.books), '문제집을 올리지 못했습니다.');
     log('문제집 저장');
+    if (N.isSuper()) { try { await sb.rpc('claim_all_ac'); log('관리자 전체 정답 처리'); } catch (e) {} }
   };
   N.deleteProblem = async (id) => must(sb.from('problems').delete().eq('id', id), '문제를 지우지 못했습니다.');
   N.review = async (pid, approve, lv, why) => must(sb.rpc('review_problem', { pid, approve, lv: lv || 0, why: why || '' }), '처리하지 못했습니다.');
