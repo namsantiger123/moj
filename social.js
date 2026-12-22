@@ -784,6 +784,27 @@ window.MOJExt = (() => {
     });
   }
 
+  /* ── 테마: 이 기기에만 저장한다 ── */
+  const SKINS = [['', '기본', '#18233A', '#F4F2EC', '#B4441C'], ['sky', '하늘', '#1D4E89', '#EAF2FA', '#1763B6'], ['forest', '숲', '#1F4D3A', '#EDF3EC', '#2A7A4F'], ['blossom', '벚꽃', '#8A2F4F', '#FBEFF2', '#B83361'], ['lavender', '라벤더', '#46357E', '#F1EEF9', '#6A4BC0'], ['sunset', '노을', '#8A3F17', '#FCF0E2', '#B4500F'], ['chalk', '칠판', '#142820', '#1F3A30', '#F2D27A'], ['sea', '밤바다', '#091322', '#0E1B2E', '#7CC4F2']];
+  const PATS = [['', '모눈'], ['dots', '점'], ['none', '무늬 없음']], MODES = [['', '자동'], ['light', '밝게'], ['dark', '어둡게']];
+  const skinGet = () => { try { return JSON.parse(localStorage.getItem('moj-skin')) || {}; } catch (e) { return {}; } };
+  function skinSet(ch) {
+    const t = Object.assign(skinGet(), ch), r = document.documentElement;
+    try { localStorage.setItem('moj-skin', JSON.stringify(t)); } catch (e) { /* 저장 불가 */ }
+    [['skin', t.skin], ['theme', t.mode], ['pat', t.pat]].forEach(([k, v]) => { if (v) r.dataset[k] = v; else delete r.dataset[k]; });
+    skinMeta();
+  }
+  const skinMeta = () => { const m = document.querySelector('meta[name=theme-color]'), h = document.querySelector('header'); if (m && h) m.content = getComputedStyle(h).backgroundColor; };
+  function pickSkin() {
+    const t = skinGet(), dark = ['chalk', 'sea'];
+    const seg = (n, l, ls, cur) => `<fieldset class="seg"><legend>${l}</legend>${ls.map(([v, x]) => `<label><input type="radio" name="${n}" value="${v}" ${(cur || '') === v ? 'checked' : ''}><span>${x}</span></label>`).join('')}</fieldset>`;
+    modal('테마', `<fieldset class="skins"><legend>색</legend>${SKINS.map(([k, n, h, b, a]) => `<label><input type="radio" name="skin" value="${k}" ${(t.skin || '') === k ? 'checked' : ''}><span class="skp" style="background:${b}"><i style="background:${h}"></i><i style="background:${a}"></i></span><span>${n}</span></label>`).join('')}</fieldset>${seg('pat', '배경 무늬', PATS, t.pat)}<div class="skm">${seg('mode', '밝기', MODES, t.mode)}</div><p class="small muted skn" style="margin:0"></p>`, '', null, (d) => {
+      const f = d.querySelector('form'), show = () => { const only = dark.includes(f.elements.skin.value); d.querySelector('.skm').hidden = only; d.querySelector('.skn').textContent = only ? '이 테마는 늘 어두운 배경입니다. 이 기기에만 저장됩니다.' : '이 기기에만 저장됩니다.'; };
+      f.addEventListener('change', () => { skinSet({ skin: f.elements.skin.value, pat: f.elements.pat.value, mode: f.elements.mode.value }); show(); }); show();
+    });
+  }
+  { const b = document.getElementById('tbtn'); if (b) b.addEventListener('click', pickSkin); skinMeta(); }
+
   /* ── 친구 ── */
   let FR = null;
   const fNew = (x) => x.got > lastRead('dm:' + x.handle);
