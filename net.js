@@ -209,6 +209,7 @@ window.MOJNet = (() => {
     const secs = oldS ? pack.secrets.filter((s) => sm.get(s.id) !== canon(s.answers) + '|' + (s.solution || '')) : pack.secrets;
     log(`바뀐 문제 ${probs.length}개, 바뀐 정답·해설 ${secs.length}개 (전체 ${pack.problems.length}개 중)`);
     for (const c of chunk(probs.map((p) => Object.assign({}, p, { updated_at: new Date().toISOString() })), 100)) { await must(sb.from('problems').upsert(c), '문제를 올리지 못했습니다.'); log('문제 ' + c[c.length - 1].id + '번까지'); }
+    if (pack.hiddenProblems && pack.hiddenProblems.length) { await must(sb.from('problems').upsert(pack.hiddenProblems.map((p) => Object.assign({}, p, { updated_at: new Date().toISOString() }))), '대회 문제를 올리지 못했습니다.'); log('대회 문제 ' + pack.hiddenProblems.length + '개 (시작 전 비공개)'); }
     for (const c of chunk(secs, 100)) await must(sb.from('problem_secrets').upsert(c), '정답을 올리지 못했습니다.');
     log('정답 저장');
     if (pack.deleteProblems && pack.deleteProblems.length) await must(sb.from('problems').delete().in('id', pack.deleteProblems), '문제를 지우지 못했습니다.');
@@ -216,7 +217,6 @@ window.MOJNet = (() => {
     await must(sb.from('books').delete().not('id', 'in', '(' + keep.join(',') + ')'), '문제집을 정리하지 못했습니다.');
     await must(sb.from('books').upsert(pack.books), '문제집을 올리지 못했습니다.');
     log('문제집 저장');
-    if (pack.hiddenProblems && pack.hiddenProblems.length) { await must(sb.from('problems').upsert(pack.hiddenProblems.map((p) => Object.assign({}, p, { updated_at: new Date().toISOString() }))), '대회 문제를 올리지 못했습니다.'); log('대회 문제 ' + pack.hiddenProblems.length + '개 (시작 전 비공개)'); }
     if (pack.contests && pack.contests.length) { await must(sb.from('contests').upsert(pack.contests), '대회를 올리지 못했습니다.'); await must(sb.from('contest_secret').upsert(pack.contestSecret || []), '대회 문제 목록을 올리지 못했습니다.'); log('대회 ' + pack.contests.length + '개 저장'); }
     if (N.isSuper()) { try { await sb.rpc('claim_all_ac'); log('관리자 전체 정답 처리'); } catch (e) {} }
   };
