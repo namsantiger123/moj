@@ -38,7 +38,7 @@
     return out.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
   }
   function renderStmt(text) {
-    const blocks = String(text || '').replace(/\r/g, '').split(/\n{2,}/);
+    const blocks = String(text || '').replace(/\r/g, '').replace(/<br\s*\/?>/gi, '\n\n').replace(/<\/?b>/gi, '**').split(/\n{2,}/);
     return blocks.map((b) => {
       const lines = b.split('\n');
       /* 그림: 한 줄에 ![설명](fig/파일.png) 만 쓴다. 사이트 안 fig 폴더의 그림만 허용 */
