@@ -254,11 +254,11 @@
   const uiLang = () => { lbs().forEach((b) => { b.textContent = LG === 'alt' ? '한국어' : 'English'; b.lang = LG === 'alt' ? 'ko' : 'en'; }); if (window.MOJ_I18N) MOJ_I18N[LG === 'alt' ? 'on' : 'off'](); };
   const T_ = (s) => (LG === 'alt' && window.MOJ_I18N ? MOJ_I18N.tr(s) : s);
   const hash = (s) => { let h = 0; for (let i = 0; i < s.length; i++) h = (Math.imul(h, 31) + s.charCodeAt(i)) >>> 0; return h; };
-  const fresh = (e, p) => e.h === hash(p.statement || '');
+  const fresh = (e, p) => e === p.tr || e.h === hash(p.statement || '');
   /* 서버 본문이 번역할 때와 조금 달라도 번역을 보인다. 많이 다르면 다른 문제로 본다 */
   const near = (e, p) => fresh(e, p) || Math.abs((p.statement || '').length - e.n) <= Math.max(60, e.n * 0.35);
   const lgOf = (p) => (JP(p.id) && LJ ? LJ : LG);
-  const trBy = (p, lg) => { const e = lg === 'alt' && window.MOJ_TR && window.MOJ_TR[p.id]; return e && (e.j || near(e, p)) ? e : null; };
+  const trBy = (p, lg) => { if (lg !== 'alt') return null; if (p.tr) return p.tr; const e = window.MOJ_TR && window.MOJ_TR[p.id]; return e && (e.j || near(e, p)) ? e : null; };
   const trOf = (p) => trBy(p, lgOf(p));
   const ptl = (p) => { const e = trBy(p, LG); return (e && e.t) || p.title; };
   const pst = (p) => { const e = trOf(p); return (e && (e.j || e.s)) || p.statement; };
