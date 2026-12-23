@@ -239,7 +239,7 @@
   const filt = { course: '', subject: '', tier: '', state: '' };
   const sortBy = { key: 'id', dir: 1 };
   /* ───────── 문제 언어: 한국어 / 영어(일본 본고사는 일본어 원문) ───────── */
-  const TR_V = 1;
+  const TR_V = 2;
   let LG = 'ko', trWait = null;
   try { LG = localStorage.getItem('moj-lang') === 'alt' ? 'alt' : 'ko'; } catch (e) {}
   const JP = (id) => id >= 20000 && id < 26000;
@@ -265,7 +265,7 @@
     const box = document.getElementById('pstmt'), e = trOf(p); if (!box) return;
     view.querySelector('.ptitle').innerHTML = inline(ptx(p));
     box.lang = e ? (e.j ? 'ja' : 'en') : 'ko';
-    box.innerHTML = e && e.j ? `${renderStmt(e.j)}<div lang="ko" class="janote"><p class="small muted">시험지 원문입니다. 답 칸은 한국어 문제의 소문항에 맞춰져 있으니, 원문과 묻는 것이 다르면 한국어 문제를 따라 주세요.</p><details><summary>한국어 문제 보기</summary>${renderStmt(p.statement)}</details></div>`
+    box.innerHTML = e && e.j ? `${renderStmt(e.j)}<div lang="ko" class="janote"><p class="small muted">${e.m ? '시험지 문제를 이 사이트의 답 형식에 맞게 고친 글입니다.' : '시험지 원문입니다.'}</p><details><summary>한국어 문제 보기</summary>${renderStmt(p.statement)}</details></div>`
       : (LG === 'alt' && window.MOJ_TR && !e ? '<p class="small muted">이 문제는 아직 번역이 없어 한국어로 보여 드립니다.</p>' : '') + renderStmt(e && e.s ? e.s : p.statement);
     view.querySelectorAll('#slots .lab').forEach((x, i) => { x.innerHTML = inline((e && e.l && e.l[i]) || p.parts[i].label || ''); });
   }
@@ -465,7 +465,7 @@
       <div class="cols">
         <article class="panel">
           ${window.MOJExt ? MOJExt.banner(p) : ''}
-          <div class="phead"><span class="id">${p.id}번</span>${badge(p.lv)}${langSw(JP(p.id) ? '日本語 원문' : 'English')}${ONLINE && N.me ? '<button class="btn sm pshare" type="button" id="pshare">공유</button>' : ''}</div>
+          <div class="phead"><span class="id">${p.id}번</span>${badge(p.lv)}${langSw(JP(p.id) ? '日本語' : 'English')}${ONLINE && N.me ? '<button class="btn sm pshare" type="button" id="pshare">공유</button>' : ''}</div>
           <h1 class="ptitle">${inline(ptx(p))}</h1>
           ${(() => { let t = 0, a = 0; if (db.stats) { const g = db.stats.get(p.id); if (g) { t = g.tries || 0; a = g.acs || 0; } } else { const ss = subsOf(p.id); t = ss.length; a = ss.filter((s) => s.v === 'AC').length; }
             return `<div class="scroll"><table class="pinfo"><thead><tr><th>난이도</th><th>유형</th><th>제출</th><th>정답</th><th>정답 비율</th><th>태그</th></tr></thead><tbody><tr><td>${badge(p.lv)} ${L.xp} XP</td><td>${esc(J.TYPES[p.type] ? J.TYPES[p.type].name : '값')}</td><td>${t}</td><td>${a}</td><td>${t ? Math.round(100 * a / t) + '%' : '–'}</td><td>${[p.subject].concat(p.units || []).filter(Boolean).map((u) => `<span class="chip">${esc(u)}</span>`).join(' ')}</td></tr></tbody></table></div>`; })()}
