@@ -647,7 +647,7 @@ window.MOJExt = (() => {
     const rows = Object.entries(solved).map(([h, s]) => ({ h, x: mDone(m, s) })).sort((a, b) => b.x.n - a.x.n || a.h.localeCompare(b.h)), fin = rows.filter((r) => r.x.full).length;
     return `<article class="mission${over ? ' over' : ''}"><div class="mtop"><h3>${esc(m.title)}</h3><span class="mdue${!over && m.due - Date.now() < 86400000 ? ' hot' : ''}">${dleft(m.due)}</span></div>
       <p class="small muted">${m.pids.length ? `지정 문제 ${m.pids.length}개` : `${esc(A.M.levelOf(m.min_lv).label)} 이상 ${m.need}문제 새로 풀기`} · ${A.fmtTime(m.due)}까지</p>
-      ${m.pids.length ? `<div class="mprobs">${m.pids.map((id) => { const p = A.byId(id), d = mine && mine.ok.has(id); return `<a href="#p-${id}" class="${d ? 'done' : ''}">${p ? A.badge(p.lv) : ''}<span>${p ? A.inline(p.title) : id + '번'}</span>${d ? '<b aria-label="맞힘">✓</b>' : ''}</a>`; }).join('')}</div>` : ''}
+      ${m.pids.length ? `<div class="mprobs">${m.pids.map((id) => { const p = A.byId(id), d = mine && mine.ok.has(id); return `<a href="#p-${id}" class="${d ? 'done' : ''}">${p ? A.badge(p.lv) : ''}<span>${p ? A.inline(A.ptl(p)) : id + '번'}</span>${d ? '<b aria-label="맞힘">✓</b>' : ''}</a>`; }).join('')}</div>` : ''}
       ${mine ? `<div class="mme"><span>${mine.full ? '완료' : '내 진행'}</span>${pbar(mine)}<b>${mine.n} / ${mine.all}</b></div>` : ''}
       <details><summary>멤버 현황 · ${rows.length}명 중 ${fin}명 완료</summary><div class="mrows">${rows.map((r) => `<div class="${r.h === me ? 'mine' : ''}"><span>${esc(r.h)}</span>${pbar(r.x)}<b>${r.x.n}</b></div>`).join('')}</div></details>
       ${own ? `<div class="row mact"><button class="linkbtn" data-me="${m.id}">고치기</button><button class="linkbtn" data-md="${m.id}">지우기</button></div>` : ''}</article>`;
@@ -672,7 +672,7 @@ window.MOJExt = (() => {
       const f = d.querySelector('form').elements;
       const draw = () => {
         d.querySelectorAll('[data-k]').forEach((x) => (x.hidden = x.dataset.k !== f.k.value));
-        d.querySelector('.mfound').innerHTML = [...new Set((f.ps.value.match(/\d+/g) || []).map(Number))].slice(0, 50).map((id) => { const p = A.byId(id); return `<div>${p ? A.badge(p.lv) + ' ' + A.inline(p.title) : `<span class="muted">${id}번: 없는 문제</span>`}</div>`; }).join('');
+        d.querySelector('.mfound').innerHTML = [...new Set((f.ps.value.match(/\d+/g) || []).map(Number))].slice(0, 50).map((id) => { const p = A.byId(id); return `<div>${p ? A.badge(p.lv) + ' ' + A.inline(A.ptl(p)) : `<span class="muted">${id}번: 없는 문제</span>`}</div>`; }).join('');
       };
       f.k.addEventListener('change', draw); f.ps.addEventListener('input', draw); draw();
     });
@@ -687,7 +687,7 @@ window.MOJExt = (() => {
   const chatText = (t) => t.split(/(\$[^$\n]+\$|https?:\/\/[^\s<>"']+|#\d{4,6}(?!\d))/).map((x) => {
     if (/^https?:\/\//.test(x)) return `<a href="${esc(x)}" target="_blank" rel="noopener noreferrer">${esc(x)}</a>`;
     const p = /^#\d+$/.test(x) && A.byId(+x.slice(1));
-    return p ? `<a class="cprob" href="#p-${p.id}">${A.badge(p.lv)}<span>${A.inline(p.title)}</span></a>` : x.split('\n').map(A.inline).join('<br>');
+    return p ? `<a class="cprob" href="#p-${p.id}">${A.badge(p.lv)}<span>${A.inline(A.ptl(p))}</span></a>` : x.split('\n').map(A.inline).join('<br>');
   }).join('');
   let chatOff = null;
   /* T: {key, load(before), say(글), unsay(번호), watch(cb), canDel} — 그룹 채팅과 친구 채팅이 같은 창을 쓴다 */
@@ -762,8 +762,8 @@ window.MOJExt = (() => {
       const q = d.querySelector('[name=q]'), box = d.querySelector('.plist');
       const draw = () => {
         const t = q.value.trim().toLowerCase(), all = A.db().problems.filter((p) => !secretPid(p.id));
-        const ls = (t ? all.filter((p) => String(p.id).startsWith(t) || p.title.toLowerCase().includes(t) || (p.units || []).concat(p.subject || '').some((u) => u.toLowerCase().includes(t))) : A.db().subs.filter((x) => !(x.ans && x.ans.auto)).slice(-40).reverse().map((x) => A.byId(x.pid)).filter((p, i, a) => p && !secretPid(p.id) && a.indexOf(p) === i)).slice(0, 30);
-        box.innerHTML = (t ? '' : '<p class="small muted">최근에 제출한 문제</p>') + (ls.length ? ls.map((p) => `<button type="button" data-p="${p.id}">${A.badge(p.lv)}<span>${A.inline(p.title)}</span><small class="muted">${p.id}</small></button>`).join('') : `<p class="muted">${t ? '찾은 문제가 없습니다.' : '아직 없습니다. 위에서 찾아 보세요.'}</p>`);
+        const ls = (t ? all.filter((p) => String(p.id).startsWith(t) || (p.title + ' ' + A.ptl(p)).toLowerCase().includes(t) || (p.units || []).concat(p.subject || '').some((u) => u.toLowerCase().includes(t))) : A.db().subs.filter((x) => !(x.ans && x.ans.auto)).slice(-40).reverse().map((x) => A.byId(x.pid)).filter((p, i, a) => p && !secretPid(p.id) && a.indexOf(p) === i)).slice(0, 30);
+        box.innerHTML = (t ? '' : '<p class="small muted">최근에 제출한 문제</p>') + (ls.length ? ls.map((p) => `<button type="button" data-p="${p.id}">${A.badge(p.lv)}<span>${A.inline(A.ptl(p))}</span><small class="muted">${p.id}</small></button>`).join('') : `<p class="muted">${t ? '찾은 문제가 없습니다.' : '아직 없습니다. 위에서 찾아 보세요.'}</p>`);
       };
       box.addEventListener('click', (e) => { const b = e.target.closest('[data-p]'); if (!b) return; d.close(); done(A.byId(+b.dataset.p)); });
       q.addEventListener('input', draw); draw(); q.focus();
@@ -776,7 +776,7 @@ window.MOJExt = (() => {
     try { [f, gs] = await Promise.all([G('friend_list').catch(() => f), G('group_list').catch(() => [])]); } catch (e) { /* 아래에서 안내 */ }
     gs = gs.filter((g) => g.joined);
     const none = !f.friends.length && !gs.length, chat = (n, k, t) => `<label class="shr"><input type="radio" name="to" value="${esc(k)}"><span>${esc(n)}</span><small class="muted">${t}</small></label>`;
-    modal('문제 공유', `<div class="cprob one">${A.badge(p.lv)}<span>${A.inline(p.title)}</span></div>${none ? '<p class="muted">보낼 친구나 그룹이 없습니다. 친구 탭에서 친구를 추가해 보세요.</p>' : `<div class="plist">${f.friends.map((x) => chat(x.handle, 'd' + x.handle, '친구')).join('')}${gs.map((g) => chat(g.name, 'g' + g.id, '그룹')).join('')}</div><label class="f">한마디 (선택)<input type="text" name="m" maxlength="500"></label>`}`, none ? '' : '보내기', async (d) => {
+    modal('문제 공유', `<div class="cprob one">${A.badge(p.lv)}<span>${A.inline(A.ptl(p))}</span></div>${none ? '<p class="muted">보낼 친구나 그룹이 없습니다. 친구 탭에서 친구를 추가해 보세요.</p>' : `<div class="plist">${f.friends.map((x) => chat(x.handle, 'd' + x.handle, '친구')).join('')}${gs.map((g) => chat(g.name, 'g' + g.id, '그룹')).join('')}</div><label class="f">한마디 (선택)<input type="text" name="m" maxlength="500"></label>`}`, none ? '' : '보내기', async (d) => {
       const el = d.querySelector('form').elements, to = el.to.value; if (!to) throw new Error('보낼 곳을 골라 주세요.');
       const b = noSecret(('#' + p.id + ' ' + el.m.value).trim()), k = to.slice(1);
       if (to[0] === 'd') await G('dm_say', { h: k, b }); else await G('group_say', { g: +k, b });

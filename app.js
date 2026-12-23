@@ -239,34 +239,59 @@
   const filt = { course: '', subject: '', tier: '', state: '' };
   const sortBy = { key: 'id', dir: 1 };
   /* ───────── 문제 언어: 한국어 / 영어(일본 본고사는 일본어 원문) ───────── */
-  const TR_V = 2;
-  let LG = 'ko', trWait = null;
-  try { LG = localStorage.getItem('moj-lang') === 'alt' ? 'alt' : 'ko'; } catch (e) {}
+  const TR_V = 3, UI_V = 1;
+  /* LG: 사이트 전체 언어, LJ: 일본 본고사 문제만 따로 고른 언어(없으면 LG를 따른다) */
+  let LG = 'ko', LJ = null; const lazy = {};
+  try { LG = localStorage.getItem('moj-lang') === 'alt' ? 'alt' : 'ko'; LJ = localStorage.getItem('moj-jp'); } catch (e) {}
   const JP = (id) => id >= 20000 && id < 26000;
-  const loadTr = () => trWait || (trWait = new Promise((ok, no) => {
-    const s = document.createElement('script'); s.src = 'tr.js?v=' + TR_V;
-    s.onload = () => ok(); s.onerror = () => { trWait = null; s.remove(); no(new Error('번역을 불러오지 못했습니다. 잠시 뒤 다시 눌러 주세요.')); };
+  const load1 = (src) => lazy[src] || (lazy[src] = new Promise((ok, no) => {
+    const s = document.createElement('script'); s.src = src;
+    s.onload = () => ok(); s.onerror = () => { delete lazy[src]; s.remove(); no(new Error('번역을 불러오지 못했습니다. 잠시 뒤 다시 눌러 주세요.')); };
     document.head.appendChild(s);
   }));
+  const loadTr = () => load1('tr.js?v=' + TR_V), loadUi = () => load1('i18n.js?v=' + UI_V);
+  const lbs = () => document.querySelectorAll('#lbtn,.nlang');
+  const uiLang = () => { lbs().forEach((b) => { b.textContent = LG === 'alt' ? '한국어' : 'English'; b.lang = LG === 'alt' ? 'ko' : 'en'; }); if (window.MOJ_I18N) MOJ_I18N[LG === 'alt' ? 'on' : 'off'](); };
+  const T_ = (s) => (LG === 'alt' && window.MOJ_I18N ? MOJ_I18N.tr(s) : s);
   const hash = (s) => { let h = 0; for (let i = 0; i < s.length; i++) h = (Math.imul(h, 31) + s.charCodeAt(i)) >>> 0; return h; };
-  const trOf = (p) => { const e = LG === 'alt' && window.MOJ_TR && window.MOJ_TR[p.id]; return e && (e.j || e.h === hash(p.statement || '')) ? e : null; };
-  const ptl = (p) => { const e = trOf(p); return (e && e.t) || p.title; };
+  const fresh = (e, p) => e.h === hash(p.statement || '');
+  /* 서버 본문이 번역할 때와 조금 달라도 번역을 보인다. 많이 다르면 다른 문제로 본다 */
+  const near = (e, p) => fresh(e, p) || Math.abs((p.statement || '').length - e.n) <= Math.max(60, e.n * 0.35);
+  const lgOf = (p) => (JP(p.id) && LJ ? LJ : LG);
+  const trBy = (p, lg) => { const e = lg === 'alt' && window.MOJ_TR && window.MOJ_TR[p.id]; return e && (e.j || near(e, p)) ? e : null; };
+  const trOf = (p) => trBy(p, lgOf(p));
+  const ptl = (p) => { const e = trBy(p, LG); return (e && e.t) || p.title; };
   const pst = (p) => { const e = trOf(p); return (e && (e.j || e.s)) || p.statement; };
-  const ptx = (p) => (window.MOJExt && MOJExt.title ? MOJExt.title(Object.assign({}, p, { title: ptl(p) })) : ptl(p));
-  const langSw = (alt) => `<span class="langsw" role="group" aria-label="문제 언어"><button type="button" data-lg="ko" aria-pressed="${LG === 'ko'}">한국어</button><button type="button" data-lg="alt" aria-pressed="${LG === 'alt'}">${alt}</button></span>`;
-  function bindLang(redraw) {
-    const bs = view.querySelectorAll('.langsw button');
-    const paint = () => { bs.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lg === LG))); redraw(); };
-    const need = () => { if (LG === 'alt' && !window.MOJ_TR) loadTr().then(() => { if (!bs[0] || bs[0].isConnected) paint(); }).catch((e) => { LG = 'ko'; paint(); toast(e.message); }); };
-    bs.forEach((b) => b.addEventListener('click', () => { LG = b.dataset.lg; try { localStorage.setItem('moj-lang', LG); } catch (e) {} paint(); need(); }));
-    need();
+  const ptx = (p, t = ptl(p)) => (window.MOJExt && MOJExt.title ? MOJExt.title(Object.assign({}, p, { title: t })) : t);
+  const langSw = (alt, p) => { const lg = p ? lgOf(p) : LG; return `<span class="langsw" role="group" aria-label="문제 언어"><button type="button" data-lg="ko" aria-pressed="${lg === 'ko'}">한국어</button><button type="button" data-lg="alt" aria-pressed="${lg === 'alt'}">${alt}</button></span>`; };
+  const keepLg = (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} };
+  async function setLang(lg) {
+    try { if (lg === 'alt') await Promise.all([loadUi(), loadTr()]); } catch (e) { toast(e.message); return; }
+    LG = lg; LJ = null; keepLg('moj-lang', lg); keepLg('moj-jp', null); uiLang();
+  }
+  async function bootLang() {
+    if (LG === 'alt') await Promise.all([loadUi(), loadTr()]).catch(() => {});
+    uiLang();
+    lbs().forEach((b) => b.addEventListener('click', async () => { await setLang(LG === 'alt' ? 'ko' : 'alt'); menu(false); route(true); }));
+  }
+  function bindLang(redraw, p) {
+    const bs = view.querySelectorAll('.langsw button'), jp = p && JP(p.id);
+    const paint = () => { const lg = p ? lgOf(p) : LG; bs.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lg === lg))); redraw(); };
+    bs.forEach((b) => b.addEventListener('click', async () => {
+      if (!jp) { await setLang(b.dataset.lg); if (b.isConnected) paint(); return; }
+      try { if (b.dataset.lg === 'alt') await loadTr(); } catch (e) { toast(e.message); return; }
+      LJ = b.dataset.lg; keepLg('moj-jp', LJ); if (b.isConnected) paint();
+    }));
+    if (p && lgOf(p) === 'alt' && !window.MOJ_TR) loadTr().then(() => { if (!bs[0] || bs[0].isConnected) paint(); }).catch(() => {});
   }
   function drawStmt(p) {
     const box = document.getElementById('pstmt'), e = trOf(p); if (!box) return;
-    view.querySelector('.ptitle').innerHTML = inline(ptx(p));
+    view.querySelector('.ptitle').innerHTML = inline(ptx(p, (e && e.t) || p.title));
     box.lang = e ? (e.j ? 'ja' : 'en') : 'ko';
-    box.innerHTML = e && e.j ? `${renderStmt(e.j)}<div lang="ko" class="janote"><p class="small muted">${e.m ? '시험지 문제를 이 사이트의 답 형식에 맞게 고친 글입니다.' : '시험지 원문입니다.'}</p><details><summary>한국어 문제 보기</summary>${renderStmt(p.statement)}</details></div>`
-      : (LG === 'alt' && window.MOJ_TR && !e ? '<p class="small muted">이 문제는 아직 번역이 없어 한국어로 보여 드립니다.</p>' : '') + renderStmt(e && e.s ? e.s : p.statement);
+    const orig = (sum) => `<details><summary>${T_(sum)}</summary>${renderStmt(p.statement)}</details>`;
+    box.innerHTML = e && e.j ? `${renderStmt(e.j)}<div lang="ko" class="janote"><p class="small muted">${T_(e.m ? '시험지 문제를 이 사이트의 답 형식에 맞게 고친 글입니다.' : '시험지 원문입니다.')}</p>${orig('한국어 문제 보기')}</div>`
+      : e ? renderStmt(e.s) + (fresh(e, p) ? '' : `<div class="janote">${orig('한국어 문제 보기')}</div>`)
+        : (lgOf(p) === 'alt' && window.MOJ_TR ? `<p class="small muted">${T_('이 문제는 아직 번역이 없어 한국어로 보여 드립니다.')}</p>` : '') + renderStmt(p.statement);
     view.querySelectorAll('#slots .lab').forEach((x, i) => { x.innerHTML = inline((e && e.l && e.l[i]) || p.parts[i].label || ''); });
   }
   function route(keep) {
@@ -417,7 +442,7 @@
     const draw = () => {
       const q = query.toLowerCase();
       const list = db.problems.filter((p) => {
-        if (q && !(String(p.id).includes(q) || p.title.toLowerCase().includes(q) || ptl(p).toLowerCase().includes(q) || (p.units || []).some((u) => u.toLowerCase().includes(q)) || (p.subject || '').toLowerCase().includes(q))) return false;
+        if (q && !(String(p.id).includes(q) || p.title.toLowerCase().includes(q) || ptl(p).toLowerCase().includes(q) || (p.units || []).some((u) => (u + ' ' + T_(u)).toLowerCase().includes(q)) || (p.subject + ' ' + T_(p.subject || '')).toLowerCase().includes(q))) return false;
         if (filt.course && M.courseOf(p.subject) !== filt.course) return false;
         if (filt.subject && p.subject !== filt.subject) return false;
         if (filt.tier && Math.ceil(p.lv / 5) !== +filt.tier) return false;
@@ -465,7 +490,7 @@
       <div class="cols">
         <article class="panel">
           ${window.MOJExt ? MOJExt.banner(p) : ''}
-          <div class="phead"><span class="id">${p.id}번</span>${badge(p.lv)}${langSw(JP(p.id) ? '日本語' : 'English')}${ONLINE && N.me ? '<button class="btn sm pshare" type="button" id="pshare">공유</button>' : ''}</div>
+          <div class="phead"><span class="id">${p.id}번</span>${badge(p.lv)}${langSw(JP(p.id) ? '日本語' : 'English', p)}${ONLINE && N.me ? '<button class="btn sm pshare" type="button" id="pshare">공유</button>' : ''}</div>
           <h1 class="ptitle">${inline(ptx(p))}</h1>
           ${(() => { let t = 0, a = 0; if (db.stats) { const g = db.stats.get(p.id); if (g) { t = g.tries || 0; a = g.acs || 0; } } else { const ss = subsOf(p.id); t = ss.length; a = ss.filter((s) => s.v === 'AC').length; }
             return `<div class="scroll"><table class="pinfo"><thead><tr><th>난이도</th><th>유형</th><th>제출</th><th>정답</th><th>정답 비율</th><th>태그</th></tr></thead><tbody><tr><td>${badge(p.lv)} ${L.xp} XP</td><td>${esc(J.TYPES[p.type] ? J.TYPES[p.type].name : '값')}</td><td>${t}</td><td>${a}</td><td>${t ? Math.round(100 * a / t) + '%' : '–'}</td><td>${[p.subject].concat(p.units || []).filter(Boolean).map((u) => `<span class="chip">${esc(u)}</span>`).join(' ')}</td></tr></tbody></table></div>`; })()}
@@ -486,7 +511,7 @@
         </aside>
       </div>`;
     drawStmt(p);
-    bindLang(() => drawStmt(p));
+    bindLang(() => { drawStmt(p); drawSol(); }, p);
     bindRubric(p);
     const ps = document.getElementById('pshare'); if (ps) ps.addEventListener('click', () => MOJExt.shareProblem(p));
     const slots = document.getElementById('slots');
@@ -516,13 +541,16 @@
       const ss = subsOf(p.id).filter((s) => !(arena && s.ans && s.ans.auto)).reverse();
       document.getElementById('mine').innerHTML = ss.length ? `<table><tbody>${ss.slice(0, 10).map((s) => `<tr><td><span class="st ${s.v}">${VERDICT[s.v]}</span><br><span class="small muted">${fmtTime(s.at)}</span></td><td>${ansHtml(s.ans)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted small" style="margin:0">아직 제출하지 않았습니다.</p>';
     }
+    /* 해설: 한국어 뒤에 <!--en--> 로 영어 해설이 붙어 있다 */
+    const solOf = (q) => { const [ko, en] = (q.solution || '').split('<!--en-->'); return (lgOf(q) === 'alt' && en ? en : ko).trim(); };
     function drawSol() {
       const ok = stateOf(p.id) === 'AC';
       if (ONLINE && ok && !p.hasSecret) {
         N.solution(p.id).then((sec) => { if (sec) { N.merge(p, sec); drawSol(); } }).catch(() => {});
         return;
       }
-      document.getElementById('sol').innerHTML = ok && (p.solution || p.answers) ? `<details class="sol" style="margin-top:20px"><summary>정답과 해설 보기</summary><div class="stmt" style="margin-top:12px"><p><b>정답</b> ${multi ? p.parts.map((x) => `${inline(x.label || '')} ${x.answers.map((a) => tex(a)).join(', ')}`).join('<br>') : p.answers.map((a) => tex(a)).join(' 또는 ')}</p>${renderStmt(p.solution || '')}</div></details>` : '';
+      const te = trOf(p), lab = (x, i) => (te && te.l && te.l[i]) || x.label || '';
+      document.getElementById('sol').innerHTML = ok && (p.solution || p.answers) ? `<details class="sol" style="margin-top:20px"><summary>${T_('정답과 해설 보기')}</summary><div class="stmt" style="margin-top:12px"><p><b>${T_('정답')}</b> ${multi ? p.parts.map((x, i) => `${inline(lab(x, i))} ${x.answers.map((a) => tex(a)).join(', ')}`).join('<br>') : p.answers.map((a) => tex(a)).join(` ${T_('또는')} `)}</p>${renderStmt(solOf(p))}</div></details>` : '';
     }
     let busy = false;
     async function submit() {
@@ -1267,19 +1295,19 @@
 
   /* 예시 문제의 채점 옵션 자리 맞추기 */
   db.problems.forEach((p) => { if (p.opt) { p[p.type] = Object.assign({}, p.opt); if (p.type === 'form') p.expr = Object.assign({}, p.opt); } });
-  const API = { inline, db: () => db, save, byId, toast, route, renderStmt, fmtTime, badge, armDelete: armDelete2, upsertLive, solvedSet, M, view, net: N, online: ONLINE, reload, rankRows, mathField, attachKeypad };
+  const API = { inline, ptl, T_, db: () => db, save, byId, toast, route, renderStmt, fmtTime, badge, armDelete: armDelete2, upsertLive, solvedSet, M, view, net: N, online: ONLINE, reload, rankRows, mathField, attachKeypad };
   if (ONLINE) {
     view.innerHTML = '<div class="panel empty">서버에서 문제를 불러오는 중…</div>';
     (async () => {
       try { await N.init(); } catch (e) { /* 로그인 정보 없음 */ }
       await reload();
       if (window.MOJExt) MOJExt.init(API);
-      if (LG === 'alt') await loadTr().catch(() => {});
+      await bootLang();
       N.onAuth(async () => { await reload(); route(true); });
       route();
     })();
   } else {
     if (window.MOJExt) MOJExt.init(API);
-    route();
+    bootLang().then(() => route());
   }
 }

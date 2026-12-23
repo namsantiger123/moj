@@ -311,3 +311,18 @@ td .st,.l-status td:nth-child(5),.l-post td:nth-child(6),#arena .arank{white-spa
 .stmt[lang=ja]{font-family:"Hiragino Sans","Noto Sans JP","Yu Gothic",Meiryo,sans-serif}
 .janote{margin-top:18px;font-family:Pretendard,system-ui,sans-serif}
 .janote summary{cursor:pointer;font-weight:600;min-height:36px}
+/* 영어 화면에서 CSS가 붙이는 글자 */
+:root[lang=en] table.ptable td.rt::before{content:"Accuracy "}
+@media(max-width:640px){
+  :root[lang=en] .l-wrong td:nth-child(4)::before{content:'Wrong '}
+  :root[lang=en] .l-wrong td:nth-child(5):not(:empty)::before{content:'Last answer  '}
+  :root[lang=en] .l-rank td:nth-child(6)::before{content:'Solved '}
+  :root[lang=en] .l-post td:nth-child(3) a::after{content:''}
+  :root[lang=en] .l-post td:nth-child(3) a::before{content:'No. '}
+  :root[lang=en] .l-post td:nth-child(5)::before{content:'Comments '}
+}
+nav .nlang{display:none}
+@media(max-width:900px){
+  #lbtn{display:none}
+  header.open nav .nlang{display:block;padding:11px 4px;border:1px solid rgba(255,255,255,.35);border-radius:8px;background:transparent;color:#fff;font:inherit;font-size:15px;cursor:pointer}
+}
