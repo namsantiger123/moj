@@ -84,6 +84,7 @@
     try { localStorage.setItem(M.SITE.storageKey, JSON.stringify(db)); } catch (e) { storageOk = false; toast('이 브라우저에는 기록을 저장할 수 없습니다.'); }
   }
   db = ONLINE ? { v: 1, problems: [], hidden: [], subs: [], books: [], votes: {}, profile: { name: '…' }, nextPid: 0, nextSid: 0, nextBid: 0 } : load();
+  if (!ONLINE) S.fit(db.problems);
   /* 예시 문제 갱신: 이미 저장된 브라우저에도 새 예시를 반영한다. 직접 고친 문제(예시 표시가 없어진 문제)는 그대로 둔다 */
   if (!ONLINE && (db.sampleRev || 1) < SAMPLE_REV) {
     SAMPLES.forEach((sp) => {
@@ -1285,7 +1286,7 @@
 
   async function reload() {
     if (!ONLINE) return;
-    try { db = await N.load(); } catch (e) { toast(e.message); }
+    try { db = await N.load(); S.fit(db.problems); } catch (e) { toast(e.message); }
     db.problems.forEach((p) => { if (p.opt) { p[p.type] = Object.assign({}, p.opt); if (p.type === 'form') p.expr = Object.assign({}, p.opt); } });
     document.querySelectorAll('[data-nav=review]').forEach((a) => (a.hidden = !N.isAdmin()));
     document.querySelectorAll('[data-nav=data]').forEach((a) => (a.hidden = true));

@@ -51,7 +51,19 @@
   }
 
   /* 레이팅 경계: THRESH[lv-1]이 그 단계가 되는 최소 레이팅 (solved.ac보다 천천히 오르도록 넓혔다) */
-  const THRESH = [100, 200, 300, 400, 520, 660, 820, 1000, 1200, 1420, 1660, 1920, 2200, 2480, 2760, 3040, 3320, 3600, 3860, 4120, 4360, 4600, 4840, 5060, 5280, 5480, 5680, 5860, 6020, 6160];
+  const BASE = [100, 200, 300, 400, 520, 660, 820, 1000, 1200, 1420, 1660, 1920, 2200, 2480, 2760, 3040, 3320, 3600, 3860, 4120, 4360, 4600, 4840, 5060, 5280, 5480, 5680, 5860, 6020, 6160];
+  /*
+   * 지금 있는 문제를 다 풀면 리만 I이 되도록 경계를 문제 구성에 맞춘다.
+   * 위쪽 경계일수록 많이, 아래쪽은 거의 그대로 둔다. 어려운 문제가 늘면 경계도 BASE까지 올라간다.
+   */
+  const THRESH = BASE.slice();
+  function fit(problems) {
+    const lvs = problems.filter((p) => p.id < 90000 && (!p.status || p.status === 'approved')).map((p) => p.lv).sort((a, b) => b - a);
+    if (lvs.length < 200) return;
+    const max = lvs.slice(0, 200).reduce((s, l) => s + l, 0) + Math.round(175 * (1 - Math.pow(0.995, lvs.length))) + CLASS_BONUS[classOf(lvs).cls];
+    const T = BASE[29], f = Math.min(1, (max * 0.97) / T);
+    BASE.forEach((t, i) => { THRESH[i] = Math.round((t * (1 - ((1 - f) * t) / T)) / 10) * 10; });
+  }
   /* 레이팅 → 사용자 티어. 50 미만은 아직 티어 없음 */
   function userTier(r) {
     let lv = 0;
@@ -186,5 +198,5 @@
     return { n: all.length, avg, lv: Math.round(avg), mine: v };
   }
 
-  g.MOJStats = { THRESH, firstAC, rating, userTier, classOf, CLASSES, CLASS_BONUS, grass, streak, unitStats, subjectStats, recommend, randomPick, achievements, voteSummary, dayKey };
+  g.MOJStats = { THRESH, fit, firstAC, rating, userTier, classOf, CLASSES, CLASS_BONUS, grass, streak, unitStats, subjectStats, recommend, randomPick, achievements, voteSummary, dayKey };
 })(typeof window !== 'undefined' ? window : globalThis);
