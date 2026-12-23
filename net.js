@@ -108,7 +108,7 @@ window.MOJNet = (() => {
     return out;
   }
   async function cachedProblems(withSecrets, hint) {
-    const skey = withSecrets ? 'sec:' + N.user.id : '';
+    const skey = withSecrets ? 'sec2:' + N.user.id : '';
     const [list, cache, scache] = await Promise.all([all('problems', 'id,updated_at', 'id', hint), cget('problems'), skey ? cget(skey) : null]);
     const old = (cache && cache.rows) || {}, oldSec = scache || {};
     const need = new Set(list.filter((r) => !old[r.id] || old[r.id].u !== r.updated_at).map((r) => r.id));
@@ -163,7 +163,7 @@ if (!isAdmin()) return all('problem_secrets', 'id,answers,solution', 'id'); /* �
   N.peek = async () => {
     let last = null; try { last = JSON.parse(localStorage.getItem('moj-last') || 'null'); } catch (e) { /* 없음 */ }
     const uid = (last && last.uid) || '';
-    const [c, sec, snap] = await Promise.all([cget('problems'), uid ? cget('sec:' + uid) : null, cget('snap:' + uid)]);
+    const [c, sec, snap] = await Promise.all([cget('problems'), uid ? cget('sec2:' + uid) : null, cget('snap:' + uid)]);
     if (!c || !c.rows || !snap || !snap.ids || !snap.ids.length) return null;
     const probs = snap.ids.map((id) => c.rows[id] && c.rows[id].r).filter(Boolean);
     if (probs.length < snap.ids.length * 0.9) return null;
@@ -257,11 +257,14 @@ if (!isAdmin()) return all('problem_secrets', 'id,answers,solution', 'id'); /* �
     const sm = new Map((oldS || []).map((r) => [r.id, canon(r.answers) + '|' + (r.solution || '')]));
     const probs = oldP ? pack.problems.filter((p) => pm.get(p.id) !== canon(p.data) + '|' + p.status) : pack.problems;
     const secs = oldS ? pack.secrets.filter((s) => sm.get(s.id) !== canon(s.answers) + '|' + (s.solution || '')) : pack.secrets;
+    /* 해설만 바뀐 문제도 고친 시각을 새로 적어야 저장해 둔 옛 해설을 버린다 */
+    const have = new Set(probs.map((p) => p.id)), onlySol = new Set(secs.map((x) => x.id).filter((id) => !have.has(id)));
     log(`바뀐 문제 ${probs.length}개, 바뀐 정답·해설 ${secs.length}개 (전체 ${pack.problems.length}개 중)`);
     for (const c of chunk(probs.map((p) => Object.assign({}, p, { updated_at: new Date().toISOString() })), 100)) { await must(sb.from('problems').upsert(c), '문제를 올리지 못했습니다.'); log('문제 ' + c[c.length - 1].id + '번까지'); }
     if (pack.hiddenProblems && pack.hiddenProblems.length) { await must(sb.from('problems').upsert(pack.hiddenProblems.map((p) => Object.assign({}, p, { updated_at: new Date().toISOString() }))), '대회 문제를 올리지 못했습니다.'); log('대회 문제 ' + pack.hiddenProblems.length + '개 (시작 전 비공개)'); }
     for (const c of chunk(secs, 100)) await must(sb.from('problem_secrets').upsert(c), '정답을 올리지 못했습니다.');
     log('정답 저장');
+    for (const c of chunk(pack.problems.filter((p) => onlySol.has(p.id)).map((p) => Object.assign({}, p, { updated_at: new Date().toISOString() })), 100)) await must(sb.from('problems').upsert(c), '해설이 바뀐 문제를 표시하지 못했습니다.');
     for (const c of chunk(pack.deleteProblems || [], 150)) { await must(sb.from('problems').delete().in('id', c), '문제를 지우지 못했습니다.'); log('빠진 문제 ' + c.length + '개 정리'); }
     const keep = pack.books.map((b) => b.id);
     await must(sb.from('books').delete().not('id', 'in', '(' + keep.join(',') + ')'), '문제집을 정리하지 못했습니다.');
