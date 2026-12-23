@@ -238,6 +238,37 @@
   let query = '';
   const filt = { course: '', subject: '', tier: '', state: '' };
   const sortBy = { key: 'id', dir: 1 };
+  /* ───────── 문제 언어: 한국어 / 영어(일본 본고사는 일본어 원문) ───────── */
+  const TR_V = 1;
+  let LG = 'ko', trWait = null;
+  try { LG = localStorage.getItem('moj-lang') === 'alt' ? 'alt' : 'ko'; } catch (e) {}
+  const JP = (id) => id >= 20000 && id < 26000;
+  const loadTr = () => trWait || (trWait = new Promise((ok, no) => {
+    const s = document.createElement('script'); s.src = 'tr.js?v=' + TR_V;
+    s.onload = () => ok(); s.onerror = () => { trWait = null; s.remove(); no(new Error('번역을 불러오지 못했습니다. 잠시 뒤 다시 눌러 주세요.')); };
+    document.head.appendChild(s);
+  }));
+  const hash = (s) => { let h = 0; for (let i = 0; i < s.length; i++) h = (Math.imul(h, 31) + s.charCodeAt(i)) >>> 0; return h; };
+  const trOf = (p) => { const e = LG === 'alt' && window.MOJ_TR && window.MOJ_TR[p.id]; return e && (e.j || e.h === hash(p.statement || '')) ? e : null; };
+  const ptl = (p) => { const e = trOf(p); return (e && e.t) || p.title; };
+  const pst = (p) => { const e = trOf(p); return (e && (e.j || e.s)) || p.statement; };
+  const ptx = (p) => (window.MOJExt && MOJExt.title ? MOJExt.title(Object.assign({}, p, { title: ptl(p) })) : ptl(p));
+  const langSw = (alt) => `<span class="langsw" role="group" aria-label="문제 언어"><button type="button" data-lg="ko" aria-pressed="${LG === 'ko'}">한국어</button><button type="button" data-lg="alt" aria-pressed="${LG === 'alt'}">${alt}</button></span>`;
+  function bindLang(redraw) {
+    const bs = view.querySelectorAll('.langsw button');
+    const paint = () => { bs.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lg === LG))); redraw(); };
+    const need = () => { if (LG === 'alt' && !window.MOJ_TR) loadTr().then(() => { if (!bs[0] || bs[0].isConnected) paint(); }).catch((e) => { LG = 'ko'; paint(); toast(e.message); }); };
+    bs.forEach((b) => b.addEventListener('click', () => { LG = b.dataset.lg; try { localStorage.setItem('moj-lang', LG); } catch (e) {} paint(); need(); }));
+    need();
+  }
+  function drawStmt(p) {
+    const box = document.getElementById('pstmt'), e = trOf(p); if (!box) return;
+    view.querySelector('.ptitle').innerHTML = inline(ptx(p));
+    box.lang = e ? (e.j ? 'ja' : 'en') : 'ko';
+    box.innerHTML = e && e.j ? `${renderStmt(e.j)}<div lang="ko" class="janote"><p class="small muted">시험지 원문입니다. 답 칸은 한국어 문제의 소문항에 맞춰져 있으니, 원문과 묻는 것이 다르면 한국어 문제를 따라 주세요.</p><details><summary>한국어 문제 보기</summary>${renderStmt(p.statement)}</details></div>`
+      : (LG === 'alt' && window.MOJ_TR && !e ? '<p class="small muted">이 문제는 아직 번역이 없어 한국어로 보여 드립니다.</p>' : '') + renderStmt(e && e.s ? e.s : p.statement);
+    view.querySelectorAll('#slots .lab').forEach((x, i) => { x.innerHTML = inline((e && e.l && e.l[i]) || p.parts[i].label || ''); });
+  }
   function route(keep) {
     const h = (location.hash || '#home').slice(1);
     if (h.startsWith('dm/') && window.MOJExt) { MOJExt.arena(); document.querySelectorAll('header nav a').forEach((a) => a.classList.toggle('on', a.dataset.nav === 'friends')); drawMe(); if (keep !== true) window.scrollTo(0, 0); MOJExt.views.dm(decodeURIComponent(h.slice(3))); return; }
@@ -308,7 +339,7 @@
     };
     return `<div class="scroll"><table class="ptable"><thead><tr>${th('id', '번호')}${th('lv', '티어')}${th('title', '제목')}${th('subject', '과목')}${th('rate', '정답 비율')}</tr></thead><tbody>${list.map((p) => {
       const st = stateOf(p.id);
-      return `<tr><td class="n">${p.id}</td><td>${badge(p.lv)}</td><td class="tt"><a href="#p-${p.id}">${inline(p.title)}</a>${st ? `&nbsp;<span class="st ${st}">${st === 'AC' ? '✓' : '✗'}</span>` : ''}${kws(p)}</td><td class="muted sj">${esc(p.subject || '')}</td><td class="muted rt">${rateOf(p.id)}</td></tr>`;
+      return `<tr><td class="n">${p.id}</td><td>${badge(p.lv)}</td><td class="tt"><a href="#p-${p.id}">${inline(ptl(p))}</a>${st ? `&nbsp;<span class="st ${st}">${st === 'AC' ? '✓' : '✗'}</span>` : ''}${kws(p)}</td><td class="muted sj">${esc(p.subject || '')}</td><td class="muted rt">${rateOf(p.id)}</td></tr>`;
     }).join('')}</tbody></table></div>`;
   }
 
@@ -336,8 +367,8 @@
         <div class="today">
           ${today ? `<span class="k">오늘 풀어 볼 문제 · ${today.id}번</span>
           <div class="row">${badge(today.lv)}<span class="small" style="opacity:.8">${esc(today.subject || '')}</span></div>
-          <h2>${inline(today.title)}</h2>
-          <div class="stmt">${renderStmt(today.statement)}</div>
+          <h2>${inline(ptl(today))}</h2>
+          <div class="stmt">${renderStmt(pst(today))}</div>
           <a class="btn pri" href="#p-${today.id}">풀러 가기</a>` : `<span class="k">오늘 풀어 볼 문제</span><h2>아직 문제가 없습니다</h2><a class="btn pri" href="#new">문제 만들기</a>`}
         </div>
         <a class="panel mecard" href="#profile" style="text-decoration:none">
@@ -352,7 +383,7 @@
       <section class="cols">
         <div class="grid">
           <div class="panel"><div class="ph"><h2>추천 문제</h2><span class="small muted">약한 단원에서 내 티어 근처로 골랐습니다</span></div>
-            ${recs.length ? `<div class="scroll"><table class="stack ln l-rec"><tbody>${recs.map(({ p, why }) => `<tr><td class="n">${p.id}</td><td>${badge(p.lv)}</td><td><a href="#p-${p.id}">${inline(p.title)}</a></td><td class="muted small">${esc(why)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">추천할 문제가 없습니다. 모두 풀었거나 문제가 아직 적습니다.</div>'}
+            ${recs.length ? `<div class="scroll"><table class="stack ln l-rec"><tbody>${recs.map(({ p, why }) => `<tr><td class="n">${p.id}</td><td>${badge(p.lv)}</td><td><a href="#p-${p.id}">${inline(ptl(p))}</a></td><td class="muted small">${esc(why)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">추천할 문제가 없습니다. 모두 풀었거나 문제가 아직 적습니다.</div>'}
           </div>
           <div class="panel"><div class="ph"><h2>새로 올라온 문제</h2><a href="#problems">모두 보기 (${db.problems.length})</a></div>${problemRows(recent)}</div>
         </div>
@@ -373,7 +404,7 @@
   function viewProblems() {
     const subjects = M.SUBJECTS.filter((s) => !filt.course || s.course === filt.course);
     view.innerHTML = `
-      <h1 class="pt">문제</h1><p class="sub">전체 ${db.problems.length}문제</p>
+      <div class="ph"><h1 class="pt">문제</h1>${langSw('English')}</div><p class="sub">전체 ${db.problems.length}문제</p>
       <div class="filters">
         <input type="search" id="fq" placeholder="번호, 제목, 단원 검색" value="${esc(query)}" aria-label="검색">
         <select id="fc" aria-label="과정"><option value="">모든 과정</option>${Object.keys(M.TAXO).map((c) => `<option ${filt.course === c ? 'selected' : ''}>${c}</option>`).join('')}</select>
@@ -386,7 +417,7 @@
     const draw = () => {
       const q = query.toLowerCase();
       const list = db.problems.filter((p) => {
-        if (q && !(String(p.id).includes(q) || p.title.toLowerCase().includes(q) || (p.units || []).some((u) => u.toLowerCase().includes(q)) || (p.subject || '').toLowerCase().includes(q))) return false;
+        if (q && !(String(p.id).includes(q) || p.title.toLowerCase().includes(q) || ptl(p).toLowerCase().includes(q) || (p.units || []).some((u) => u.toLowerCase().includes(q)) || (p.subject || '').toLowerCase().includes(q))) return false;
         if (filt.course && M.courseOf(p.subject) !== filt.course) return false;
         if (filt.subject && p.subject !== filt.subject) return false;
         if (filt.tier && Math.ceil(p.lv / 5) !== +filt.tier) return false;
@@ -410,6 +441,7 @@
     };
     draw();
     document.getElementById('fq').addEventListener('input', (e) => { query = e.target.value; draw(); });
+    bindLang(() => draw());
     document.getElementById('fc').addEventListener('change', (e) => { filt.course = e.target.value; filt.subject = ''; viewProblems(); });
     document.getElementById('fs').addEventListener('change', (e) => { filt.subject = e.target.value; draw(); });
     document.getElementById('ft').addEventListener('change', (e) => { filt.tier = e.target.value; draw(); });
@@ -433,11 +465,11 @@
       <div class="cols">
         <article class="panel">
           ${window.MOJExt ? MOJExt.banner(p) : ''}
-          <div class="phead"><span class="id">${p.id}번</span>${badge(p.lv)}${ONLINE && N.me ? '<button class="btn sm pshare" type="button" id="pshare">공유</button>' : ''}</div>
-          <h1 class="ptitle">${inline(window.MOJExt && MOJExt.title ? MOJExt.title(p) : p.title)}</h1>
+          <div class="phead"><span class="id">${p.id}번</span>${badge(p.lv)}${langSw(JP(p.id) ? '日本語 원문' : 'English')}${ONLINE && N.me ? '<button class="btn sm pshare" type="button" id="pshare">공유</button>' : ''}</div>
+          <h1 class="ptitle">${inline(ptx(p))}</h1>
           ${(() => { let t = 0, a = 0; if (db.stats) { const g = db.stats.get(p.id); if (g) { t = g.tries || 0; a = g.acs || 0; } } else { const ss = subsOf(p.id); t = ss.length; a = ss.filter((s) => s.v === 'AC').length; }
             return `<div class="scroll"><table class="pinfo"><thead><tr><th>난이도</th><th>유형</th><th>제출</th><th>정답</th><th>정답 비율</th><th>태그</th></tr></thead><tbody><tr><td>${badge(p.lv)} ${L.xp} XP</td><td>${esc(J.TYPES[p.type] ? J.TYPES[p.type].name : '값')}</td><td>${t}</td><td>${a}</td><td>${t ? Math.round(100 * a / t) + '%' : '–'}</td><td>${[p.subject].concat(p.units || []).filter(Boolean).map((u) => `<span class="chip">${esc(u)}</span>`).join(' ')}</td></tr></tbody></table></div>`; })()}
-          <div class="stmt">${renderStmt(p.statement)}</div>
+          <div class="stmt" id="pstmt"></div>
           <section class="ans" aria-label="답 입력">
             <h3>답</h3>
             <div id="slots"></div>
@@ -453,6 +485,8 @@
           <div class="panel"><div class="ph"><h2>내 제출</h2></div><div id="mine"></div></div>
         </aside>
       </div>`;
+    drawStmt(p);
+    bindLang(() => drawStmt(p));
     bindRubric(p);
     const ps = document.getElementById('pshare'); if (ps) ps.addEventListener('click', () => MOJExt.shareProblem(p));
     const slots = document.getElementById('slots');
@@ -571,13 +605,13 @@
       view.innerHTML = '<h1 class="pt">채점 현황</h1><p class="sub">모든 회원의 최근 제출입니다. 답 내용은 본인만 볼 수 있습니다.</p><div class="panel" id="stbox"><p class="muted">불러오는 중…</p></div>';
       N.status(150).then((rows) => {
         const box = document.getElementById('stbox'); if (!box) return;
-        box.innerHTML = rows.length ? `<div class="scroll"><table class="stack ln l-status"><thead><tr><th>제출</th><th>아이디</th><th>문제</th><th>결과</th><th>시각</th></tr></thead><tbody>${rows.map((s) => { const p = byId(s.pid); return `<tr><td class="n">${s.id}</td><td><a href="#u/${encodeURIComponent(s.handle)}">${esc(s.handle)}</a></td><td>${p ? `<a href="#p-${p.id}">${p.id} ${inline(p.title)}</a>` : s.pid}</td><td><span class="st ${esc(s.verdict)}">${VERDICT[s.verdict] || esc(s.verdict)}</span></td><td class="muted small">${fmtTime(Date.parse(s.created_at))}</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="empty">아직 제출이 없습니다.</div>';
+        box.innerHTML = rows.length ? `<div class="scroll"><table class="stack ln l-status"><thead><tr><th>제출</th><th>아이디</th><th>문제</th><th>결과</th><th>시각</th></tr></thead><tbody>${rows.map((s) => { const p = byId(s.pid); return `<tr><td class="n">${s.id}</td><td><a href="#u/${encodeURIComponent(s.handle)}">${esc(s.handle)}</a></td><td>${p ? `<a href="#p-${p.id}">${p.id} ${inline(ptl(p))}</a>` : s.pid}</td><td><span class="st ${esc(s.verdict)}">${VERDICT[s.verdict] || esc(s.verdict)}</span></td><td class="muted small">${fmtTime(Date.parse(s.created_at))}</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="empty">아직 제출이 없습니다.</div>';
       }).catch((e) => { const box = document.getElementById('stbox'); if (box) box.innerHTML = `<p class="muted">${esc(e.message)}</p>`; });
       return;
     }
     const list = db.subs.slice().reverse().slice(0, 200);
     view.innerHTML = `<h1 class="pt">채점 현황</h1><p class="sub">최근 제출 ${list.length}개</p>
-      <div class="panel">${list.length ? `<div class="scroll"><table class="stack"><thead><tr><th>제출</th><th>문제</th><th>결과</th><th>답</th><th>시각</th></tr></thead><tbody>${list.map((s) => { const p = byId(s.pid); return `<tr><td class="n">${s.id}</td><td>${p ? `<a href="#p-${p.id}">${p.id} ${inline(p.title)}</a>` : s.pid}</td><td><span class="st ${s.v}">${VERDICT[s.v]}</span></td><td>${ansHtml(s.ans)}</td><td class="muted small">${fmtTime(s.at)}</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="empty">아직 제출이 없습니다.</div>'}</div>`;
+      <div class="panel">${list.length ? `<div class="scroll"><table class="stack"><thead><tr><th>제출</th><th>문제</th><th>결과</th><th>답</th><th>시각</th></tr></thead><tbody>${list.map((s) => { const p = byId(s.pid); return `<tr><td class="n">${s.id}</td><td>${p ? `<a href="#p-${p.id}">${p.id} ${inline(ptl(p))}</a>` : s.pid}</td><td><span class="st ${s.v}">${VERDICT[s.v]}</span></td><td>${ansHtml(s.ans)}</td><td class="muted small">${fmtTime(s.at)}</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="empty">아직 제출이 없습니다.</div>'}</div>`;
   }
 
   function viewWrong() {
@@ -588,7 +622,7 @@
     const row = (p) => {
       const wrong = subsOf(p.id).filter((s) => s.v !== 'AC');
       const last = wrong[wrong.length - 1];
-      return `<tr><td class="n">${p.id}</td><td>${badge(p.lv)}</td><td><a href="#p-${p.id}">${inline(p.title)}</a></td><td>${wrong.length}번</td><td>${last ? ansHtml(last.ans) : ''}</td></tr>`;
+      return `<tr><td class="n">${p.id}</td><td>${badge(p.lv)}</td><td><a href="#p-${p.id}">${inline(ptl(p))}</a></td><td>${wrong.length}번</td><td>${last ? ansHtml(last.ans) : ''}</td></tr>`;
     };
     const table = (rows) => `<div class="scroll"><table class="stack ln l-wrong"><thead><tr><th>번호</th><th>티어</th><th>제목</th><th>틀린 횟수</th><th>마지막 오답</th></tr></thead><tbody>${rows}</tbody></table></div>`;
     view.innerHTML = `<h1 class="pt">오답 노트</h1><p class="sub">틀린 적이 있는 문제를 모았습니다.</p>
@@ -748,7 +782,7 @@
             ${units.length ? unitTable(units.slice(0, 10)) + (units.length > 10 ? `<details class="more"><summary>나머지 ${units.length - 10}개 단원 보기</summary>${unitTable(units.slice(10))}</details>` : '') : '<div class="empty">아직 기록이 없습니다.</div>'}
           </div>
           <div class="panel"><div class="ph"><h2>최근에 푼 문제</h2></div>
-            ${recent.length ? `<div class="scroll"><table class="stack ln l-rec"><tbody>${recent.map(({ p, at }) => `<tr><td class="n">${p.id}</td><td>${badge(p.lv)}</td><td><a href="#p-${p.id}">${inline(p.title)}</a></td><td class="muted small">${fmtTime(at)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">아직 푼 문제가 없습니다.</div>'}
+            ${recent.length ? `<div class="scroll"><table class="stack ln l-rec"><tbody>${recent.map(({ p, at }) => `<tr><td class="n">${p.id}</td><td>${badge(p.lv)}</td><td><a href="#p-${p.id}">${inline(ptl(p))}</a></td><td class="muted small">${fmtTime(at)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">아직 푼 문제가 없습니다.</div>'}
           </div>
         </div>
         <div class="side">
@@ -1169,7 +1203,7 @@
         <label class="f">새 비밀번호<input type="password" id="np1" autocomplete="new-password" minlength="6"></label>
         <label class="f">새 비밀번호 확인<input type="password" id="np2" autocomplete="new-password" minlength="6"></label>
         <div class="row"><button class="btn" id="npgo">바꾸기</button><span class="small" id="npmsg"></span></div></section>
-      ${(db.hidden || []).some((p) => p.author === N.user.id) ? `<section class="panel"><div class="ph"><h2>내가 낸 문제</h2></div><table><tbody>${db.hidden.filter((p) => p.author === N.user.id).map((p) => `<tr><td class="n">${p.id}</td><td><a href="#p-${p.id}">${inline(p.title)}</a></td><td class="small">${p.status === 'pending' ? '승인 대기' : '반려'}${p.note ? ' · ' + esc(p.note) : ''}</td></tr>`).join('')}</tbody></table></section>` : ''}
+      ${(db.hidden || []).some((p) => p.author === N.user.id) ? `<section class="panel"><div class="ph"><h2>내가 낸 문제</h2></div><table><tbody>${db.hidden.filter((p) => p.author === N.user.id).map((p) => `<tr><td class="n">${p.id}</td><td><a href="#p-${p.id}">${inline(ptl(p))}</a></td><td class="small">${p.status === 'pending' ? '승인 대기' : '반려'}${p.note ? ' · ' + esc(p.note) : ''}</td></tr>`).join('')}</tbody></table></section>` : ''}
     </div>`;
     document.getElementById('aout').addEventListener('click', async () => { await N.signOut(); await reload(); location.hash = '#home'; });
     document.getElementById('npgo').addEventListener('click', async () => {
@@ -1187,7 +1221,7 @@
     const lvOpts = (sel) => M.LEVELS.map((L) => `<option value="${L.lv}" ${L.lv === sel ? 'selected' : ''}>${esc(L.label)}</option>`).join('');
     view.innerHTML = `<h1 class="pt">관리</h1><p class="sub">회원이 낸 문제를 확인하고 공개합니다. 문제를 눌러 직접 풀어 보거나 고친 뒤 승인할 수 있습니다.</p>
       <section class="panel" style="margin-bottom:20px"><div class="ph"><h2>승인 대기 ${pend.length}</h2></div>
-        ${pend.length ? `<div class="scroll"><table class="stack"><thead><tr><th>번호</th><th>제목</th><th>과목</th><th>난이도</th><th>처리</th></tr></thead><tbody>${pend.map((p) => `<tr><td class="n">${p.id}</td><td><a href="#p-${p.id}">${inline(p.title)}</a></td><td class="small">${esc(p.subject || '')}</td><td><select data-lv="${p.id}" aria-label="공개 난이도">${lvOpts(p.lv)}</select></td><td><div class="row"><button class="btn sm pri" data-ok="${p.id}">승인</button><button class="btn sm del" data-no="${p.id}">반려</button></div></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">대기 중인 문제가 없습니다.</div>'}
+        ${pend.length ? `<div class="scroll"><table class="stack"><thead><tr><th>번호</th><th>제목</th><th>과목</th><th>난이도</th><th>처리</th></tr></thead><tbody>${pend.map((p) => `<tr><td class="n">${p.id}</td><td><a href="#p-${p.id}">${inline(ptl(p))}</a></td><td class="small">${esc(p.subject || '')}</td><td><select data-lv="${p.id}" aria-label="공개 난이도">${lvOpts(p.lv)}</select></td><td><div class="row"><button class="btn sm pri" data-ok="${p.id}">승인</button><button class="btn sm del" data-no="${p.id}">반려</button></div></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">대기 중인 문제가 없습니다.</div>'}
       </section>
       ${N.isSuper() ? `<section class="panel ed"><div class="ph"><h2>관리자 지정</h2><span class="small muted">최고 관리자만 할 수 있습니다</span></div><div id="admlist" class="small muted">불러오는 중…</div>
         <div class="row"><input type="text" id="admh" placeholder="아이디" style="max-width:220px" aria-label="아이디"><button class="btn sm" id="admadd">관리자로</button><button class="btn sm" id="admrm">관리자 해제</button></div></section>` : ''}`;
@@ -1240,6 +1274,7 @@
       try { await N.init(); } catch (e) { /* 로그인 정보 없음 */ }
       await reload();
       if (window.MOJExt) MOJExt.init(API);
+      if (LG === 'alt') await loadTr().catch(() => {});
       N.onAuth(async () => { await reload(); route(true); });
       route();
     })();

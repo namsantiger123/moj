@@ -305,3 +305,9 @@ td .st,.l-status td:nth-child(5),.l-post td:nth-child(6),#arena .arank{white-spa
 .kw{padding:2px 8px;border:0;border-radius:6px;background:var(--soft);color:var(--mute);font:inherit;font-size:12.5px;line-height:1.5;cursor:pointer}
 .kw:hover,.kw:focus-visible{color:var(--ink);background:var(--line)}
 @media(max-width:600px){.kw{padding:4px 9px}}
+.langsw{display:inline-flex;gap:2px;margin-left:auto;padding:3px;border-radius:10px;background:var(--bg)}
+.langsw button{min-height:32px;padding:0 12px;border:0;border-radius:7px;background:transparent;color:var(--mute);font:inherit;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
+.langsw button[aria-pressed=true]{background:var(--panel);color:var(--ink);box-shadow:var(--shadow)}
+.stmt[lang=ja]{font-family:"Hiragino Sans","Noto Sans JP","Yu Gothic",Meiryo,sans-serif}
+.janote{margin-top:18px;font-family:Pretendard,system-ui,sans-serif}
+.janote summary{cursor:pointer;font-weight:600;min-height:36px}
