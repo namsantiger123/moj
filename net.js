@@ -262,7 +262,7 @@ if (!isAdmin()) return all('problem_secrets', 'id,answers,solution', 'id'); /* �
     if (pack.hiddenProblems && pack.hiddenProblems.length) { await must(sb.from('problems').upsert(pack.hiddenProblems.map((p) => Object.assign({}, p, { updated_at: new Date().toISOString() }))), '대회 문제를 올리지 못했습니다.'); log('대회 문제 ' + pack.hiddenProblems.length + '개 (시작 전 비공개)'); }
     for (const c of chunk(secs, 100)) await must(sb.from('problem_secrets').upsert(c), '정답을 올리지 못했습니다.');
     log('정답 저장');
-    if (pack.deleteProblems && pack.deleteProblems.length) await must(sb.from('problems').delete().in('id', pack.deleteProblems), '문제를 지우지 못했습니다.');
+    for (const c of chunk(pack.deleteProblems || [], 150)) { await must(sb.from('problems').delete().in('id', c), '문제를 지우지 못했습니다.'); log('빠진 문제 ' + c.length + '개 정리'); }
     const keep = pack.books.map((b) => b.id);
     await must(sb.from('books').delete().not('id', 'in', '(' + keep.join(',') + ')'), '문제집을 정리하지 못했습니다.');
     await must(sb.from('books').upsert(pack.books), '문제집을 올리지 못했습니다.');
