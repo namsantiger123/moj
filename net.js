@@ -24,17 +24,19 @@ window.MOJNet = (() => {
   async function must(q, msg) { const { data, error } = await q; if (error) throw new Error(fail(error, msg)); return data; }
 
   async function loadMe() {
-    N.me = null;
-    if (!N.user) return;
-    const { data } = await sb.from('profiles').select('*').eq('id', N.user.id).maybeSingle();
-    N.me = data || null;
+    if (!N.user) { N.me = null; return; }
+    const { data, error } = await sb.from('profiles').select('*').eq('id', N.user.id).maybeSingle();
+    if (!error || !N.me || N.me.id !== N.user.id) N.me = data || null;
   }
   N.init = async () => {
     if (!online) return;
     const { data } = await sb.auth.getSession();
     N.user = (data && data.session && data.session.user) || null;
     await loadMe();
+    remember();
   };
+  /* 마지막으로 로그인한 사람: 다음에 열 때 서버를 기다리지 않고 그 사람의 화면부터 그린다 (권한은 언제나 서버가 정한다) */
+  function remember() { try { if (N.user && N.me) localStorage.setItem('moj-last', JSON.stringify({ uid: N.user.id, me: N.me })); else if (!N.user) localStorage.removeItem('moj-last'); } catch (e) { /* 저장 불가 */ } }
 
   N.signUp = async (handle, pw) => {
     if (!HANDLE.test(handle)) throw new Error('아이디는 영문, 숫자, 밑줄(_)로 3~20자입니다.');
@@ -44,29 +46,31 @@ window.MOJNet = (() => {
     const { data, error } = await sb.auth.signUp({ email: emailOf(handle), password: pw, options: { data: { handle } } });
     if (error) throw new Error(fail(error, '가입하지 못했습니다.'));
     if (!data.session) throw new Error('가입은 되었지만 바로 로그인되지 않았습니다. 관리자가 Supabase의 이메일 확인(Confirm email)을 꺼야 합니다.');
-    N.user = data.user; await loadMe();
+    N.user = data.user; await loadMe(); remember();
   };
   N.signIn = async (handle, pw) => {
     const { data, error } = await sb.auth.signInWithPassword({ email: emailOf(handle.trim()), password: pw });
     if (error) throw new Error(fail(error, '로그인하지 못했습니다.'));
-    N.user = data.user; await loadMe();
+    N.user = data.user; await loadMe(); remember();
   };
-  N.signOut = async () => { await sb.auth.signOut(); N.user = null; N.me = null; };
+  N.signOut = async () => {
+    const id = N.user && N.user.id;
+    await sb.auth.signOut(); N.user = null; N.me = null; remember();
+    if (id) await cwipe(id); /* 같이 쓰는 컴퓨터에 내 기록과 대화를 남기지 않는다 */
+  };
   N.changePassword = async (pw) => {
     if (pw.length < 6) throw new Error('비밀번호는 6자 이상이어야 합니다.');
     const { error } = await sb.auth.updateUser({ password: pw });
     if (error) throw new Error(fail(error, '비밀번호를 바꾸지 못했습니다.'));
   };
 
-  async function all(table, cols, order) {
-    const out = [];
-    for (let from = 0; ; from += 1000) {
-      let q = sb.from(table).select(cols).range(from, from + 999);
-      if (order) q = q.order(order, { ascending: true });
-      const rows = await must(q, '목록을 불러오지 못했습니다.');
-      out.push(...rows);
-      if (rows.length < 1000) return out;
-    }
+  /* 1000줄씩 나눠 받는다. hint(예상 줄 수)가 있으면 여러 쪽을 한꺼번에 요청한다 */
+  async function all(table, cols, order, hint, where) {
+    const page = (from) => { let q = sb.from(table).select(cols); if (where) q = where(q); if (order) q = q.order(order, { ascending: true }); return must(q.range(from, from + 999), '목록을 불러오지 못했습니다.'); };
+    const n = Math.floor((hint || 0) / 1000) + 1, out = [];
+    const first = await Promise.all(Array.from({ length: n }, (_, i) => page(i * 1000)));
+    for (const rows of first) { out.push(...rows); if (rows.length < 1000) return out; }
+    for (let from = n * 1000; ; from += 1000) { const rows = await page(from); out.push(...rows); if (rows.length < 1000) return out; }
   }
 
   /* 화면이 쓰는 저장소 모양으로 서버 데이터를 모은다 */
@@ -86,66 +90,110 @@ window.MOJNet = (() => {
   }
   async function cget(k) { const d = await idb(); if (!d) return null; return new Promise((res) => { try { const q = d.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); } catch (e) { res(null); } }); }
   async function cput(k, v) { const d = await idb(); if (!d) return; try { d.transaction('kv', 'readwrite').objectStore('kv').put(v, k); } catch (e) { /* 저장 못 해도 괜찮다 */ } }
+  async function cwipe(uid) { const d = await idb(); if (!d) return; try { const o = d.transaction('kv', 'readwrite').objectStore('kv'), q = o.getAllKeys(); q.onsuccess = () => q.result.forEach((k) => { if (String(k).includes(uid)) o.delete(k); }); await new Promise((r) => { o.transaction.oncomplete = r; o.transaction.onerror = r; }); } catch (e) { /* 다음에 덮어쓴다 */ } }
+  const mem = new Map(), mkey = (k) => k + '|' + (N.user ? N.user.id : '');
+  N.cached = async (k) => { const x = mkey(k); if (mem.has(x)) return mem.get(x); const v = await cget('v:' + x); if (v != null && !mem.has(x)) mem.set(x, v); return v; };
+  N.cachedNow = (k) => mem.get(mkey(k));
+  N.keep = (k, v) => { const x = mkey(k); mem.set(x, v); cput('v:' + x, v); };
+  /* 지난번 값을 바로 그리고, 새 값이 다르면 다시 그린다 */
+  N.fast = async (k, get, draw) => {
+    const old = await N.cached(k); if (old != null) draw(old, true);
+    let v; try { v = await get(); } catch (e) { if (old == null) throw e; return; }
+    if (old == null || JSON.stringify(v) !== JSON.stringify(old)) { N.keep(k, v); draw(v, false); }
+  };
   async function byIds(table, cols, ids) {
     const out = [];
     const parts = []; for (let i = 0; i < ids.length; i += 200) parts.push(ids.slice(i, i + 200));
     for (const rows of await Promise.all(parts.map((c) => must(sb.from(table).select(cols).in('id', c), '목록을 불러오지 못했습니다.')))) out.push(...rows);
     return out;
   }
-  async function cachedProblems(withSecrets) {
+  async function cachedProblems(withSecrets, hint) {
     const skey = withSecrets ? 'sec:' + N.user.id : '';
-    const [list, cache, scache] = await Promise.all([all('problems', 'id,updated_at', 'id'), cget('problems'), skey ? cget(skey) : null]);
+    const [list, cache, scache] = await Promise.all([all('problems', 'id,updated_at', 'id', hint), cget('problems'), skey ? cget(skey) : null]);
     const old = (cache && cache.rows) || {}, oldSec = scache || {};
-    const need = list.filter((r) => !old[r.id] || old[r.id].u !== r.updated_at).map((r) => r.id);
-    const needSec = withSecrets ? list.filter((r) => need.includes(r.id) || !oldSec[r.id]).map((r) => r.id) : [];
+    const need = new Set(list.filter((r) => !old[r.id] || old[r.id].u !== r.updated_at).map((r) => r.id));
     const [fresh, freshSec] = await Promise.all([
-      need.length ? byIds('problems', 'id,data,status,author,note,created_at,updated_at', need) : [],
-      needSec.length ? byIds('problem_secrets', 'id,answers,solution', needSec) : [],
+      need.size ? byIds('problems', 'id,data,status,author,note,created_at,updated_at', [...need]) : [],
+      withSecrets ? secretRows(list, need, oldSec) : [],
     ]);
     const rows = {}, sec = {};
-    list.forEach((r) => { if (old[r.id] && old[r.id].u === r.updated_at) rows[r.id] = old[r.id]; });
+    list.forEach((r) => { if (!need.has(r.id)) rows[r.id] = old[r.id]; });
     fresh.forEach((r) => (rows[r.id] = { u: r.updated_at, r: { id: r.id, data: r.data, status: r.status, author: r.author, note: r.note, created_at: r.created_at } }));
-    if (withSecrets) { list.forEach((r) => { if (oldSec[r.id] && !needSec.includes(r.id)) sec[r.id] = oldSec[r.id]; }); freshSec.forEach((x) => (sec[x.id] = x)); }
-    cput('problems', { rows });
-    if (skey) cput(skey, sec);
-    return { probs: list.map((r) => rows[r.id] && rows[r.id].r).filter(Boolean), secrets: withSecrets ? Object.values(sec) : [] };
+    if (withSecrets) { if (isAdmin()) list.forEach((r) => { if (oldSec[r.id] && !need.has(r.id)) sec[r.id] = oldSec[r.id]; }); freshSec.forEach((x) => (sec[x.id] = x)); }
+    if (need.size || Object.keys(old).length !== list.length) cput('problems', { rows });
+    const secN = isAdmin() ? freshSec.length : Math.abs(freshSec.length - Object.keys(oldSec).length);
+    if (skey && (freshSec.length || secN || need.size)) cput(skey, sec);
+    return { probs: list.map((r) => rows[r.id] && rows[r.id].r).filter(Boolean), secrets: Object.values(sec), moved: need.size + secN };
+  }
+  /* 정답·해설: 볼 수 있는 것만 서버가 준다. 관리자는 바뀐 것만 다시 받는다 */
+  async function secretRows(list, need, oldSec) {
+if (!isAdmin()) return all('problem_secrets', 'id,answers,solution', 'id'); /* 회원에게는 자기가 만든 문제 것만 온다 */
+    const ids = list.filter((r) => need.has(r.id) || !oldSec[r.id]).map((r) => r.id);
+    return ids.length ? byIds('problem_secrets', 'id,answers,solution', ids) : [];
   }
 
-  /* 화면이 쓰는 저장소 모양으로 서버 데이터를 모은다 */
-  N.load = async () => {
-    const [{ probs, secrets }, books, stats] = await Promise.all([
-      cachedProblems(!!N.user),
-      all('books', 'id,title,descr,pids', 'id'),
-      must(sb.rpc('problem_stats'), '통계를 불러오지 못했습니다.'),
-    ]);
-    const sec = new Map(secrets.map((s) => [s.id, s]));
-    const toP = (r) => {
+  /* 서버에서 받은 줄을 화면이 쓰는 저장소 모양으로 바꾼다 */
+  function build(raw) {
+    const sec = new Map((raw.secrets || []).map((s) => [s.id, s]));
+    const ps = raw.probs.map((r) => {
       const p = Object.assign({}, r.data, { id: r.id, status: r.status, author: r.author, note: r.note, created: Date.parse(r.created_at) });
-      const s = sec.get(r.id);
-      if (s) merge(p, s);
+      const s = sec.get(r.id); if (s) merge(p, s);
       return p;
-    };
-    const ps = probs.map(toP);
+    });
     const d = {
       v: 1, online: true,
       problems: ps.filter((p) => p.status === 'approved'),
       hidden: ps.filter((p) => p.status !== 'approved'),
-      books: books.map((b) => ({ id: b.id, title: b.title, desc: b.descr, pids: b.pids || [] })),
+      books: raw.books.map((b) => ({ id: b.id, title: b.title, desc: b.descr, pids: b.pids || [] })),
       subs: [], votes: {}, nextPid: 0, nextSid: 0, nextBid: 0,
-      stats: new Map(stats.map((s) => [s.pid, { tries: +s.tries, acs: +s.acs, solvers: +s.solvers }])),
+      stats: new Map((raw.stats || []).map((s) => [s.pid, { tries: +s.tries, acs: +s.acs, solvers: +s.solvers }])),
       profile: { name: '손님' },
     };
-    if (N.me) {
-      if (N.me.is_super) { try { await sb.rpc('claim_all_ac'); } catch (e) {} }
-      const [subs, votes] = await Promise.all([
-        must(sb.from('submissions').select('id,pid,answer,verdict,created_at').eq('user_id', N.user.id).order('id').limit(10000), '제출을 불러오지 못했습니다.'),
-        must(sb.from('votes').select('pid,lv,units,note,at').eq('user_id', N.user.id), '의견을 불러오지 못했습니다.'),
-      ]);
-      d.subs = subs.map((s) => ({ id: s.id, pid: s.pid, ans: s.answer, v: s.verdict, at: Date.parse(s.created_at) }));
-      if (N.me.is_super) { const ac = new Set(d.subs.filter((x) => x.v === 'AC').map((x) => x.pid)); d.problems.forEach((p) => { if (!ac.has(p.id)) d.subs.push({ id: -p.id, pid: p.id, ans: { auto: true }, v: 'AC', at: 0 }); }); }
-      votes.forEach((v) => (d.votes[v.pid] = { lv: v.lv, units: v.units || [], note: v.note || '', at: Date.parse(v.at) }));
-      d.profile = { name: N.me.handle, bio: N.me.bio, bg: N.me.bg, accent: N.me.accent, badge: N.me.badge, avatar: N.me.avatar || '', banner: N.me.banner || '' };
+    const me = raw.me;
+    if (me) {
+      d.subs = raw.subs.map((s) => ({ id: s.id, pid: s.pid, ans: s.answer, v: s.verdict, at: Date.parse(s.created_at) }));
+      if (me.is_super) { const ac = new Set(d.subs.filter((x) => x.v === 'AC').map((x) => x.pid)); d.problems.forEach((p) => { if (!ac.has(p.id)) d.subs.push({ id: -p.id, pid: p.id, ans: { auto: true }, v: 'AC', at: 0 }); }); }
+      raw.votes.forEach((v) => (d.votes[v.pid] = { lv: v.lv, units: v.units || [], note: v.note || '', at: Date.parse(v.at) }));
+      d.profile = { name: me.handle, bio: me.bio, bg: me.bg, accent: me.accent, badge: me.badge, avatar: me.avatar || '', banner: me.banner || '' };
     }
+    return d;
+  }
+
+  /* 이 브라우저에 남아 있는 지난번 화면 자료. 없으면 null */
+  N.peek = async () => {
+    let last = null; try { last = JSON.parse(localStorage.getItem('moj-last') || 'null'); } catch (e) { /* 없음 */ }
+    const uid = (last && last.uid) || '';
+    const [c, sec, snap] = await Promise.all([cget('problems'), uid ? cget('sec:' + uid) : null, cget('snap:' + uid)]);
+    if (!c || !c.rows || !snap || !snap.ids || !snap.ids.length) return null;
+    const probs = snap.ids.map((id) => c.rows[id] && c.rows[id].r).filter(Boolean);
+    if (probs.length < snap.ids.length * 0.9) return null;
+    if (uid) { N.user = { id: uid }; N.me = last.me; }
+    return build({ probs, secrets: Object.values(sec || {}), books: snap.books, stats: snap.stats, subs: snap.subs || [], votes: snap.votes || [], me: uid ? last.me : null });
+  };
+  /* 처음 온 브라우저: 사이트에 함께 올려 둔 문제 묶음(정답 없음)으로 먼저 그린다 */
+  N.base = async () => { const r = await fetch('base.json'); if (!r.ok) throw new Error('base'); const b = await r.json(); return build({ probs: b.problems.map((x) => ({ id: x.id, data: x, status: 'approved', author: null, note: '', created_at: b.at })), books: b.books, stats: [], me: null }); };
+
+  /* 서버에서 새로 받는다. 지난번과 똑같으면 d.same이 참이다 */
+  const DAYMS = 864e5;
+  N.load = async () => {
+    const uid = N.user ? N.user.id : '', me = N.me, snap = (await cget('snap:' + uid)) || {};
+    const inc = me && snap.subs && snap.subs.length && Date.now() - (snap.full || 0) < DAYMS; /* 하루 안이면 새 제출만 받는다 */
+    const top = inc ? snap.top || 0 : 0;
+    if (me && me.is_super && Date.now() - (snap.claim || 0) > DAYMS) { snap.claim = Date.now(); Promise.resolve(sb.rpc('claim_all_ac')).catch(() => {}); }
+    const SUB = 'id,pid,answer,verdict,created_at';
+    const [{ probs, secrets, moved }, books, stats, subs, votes] = await Promise.all([
+      cachedProblems(!!N.user, snap.ids && snap.ids.length),
+      all('books', 'id,title,descr,pids', 'id'),
+      must(sb.rpc('problem_stats'), '통계를 불러오지 못했습니다.').catch((e) => { if (snap.stats) return snap.stats; throw e; }),
+      me ? all('submissions', SUB, 'id', inc ? 0 : snap.subs && snap.subs.length, (q) => (inc ? q.eq('user_id', uid).gt('id', top) : q.eq('user_id', uid))) : [],
+      me ? all('votes', 'pid,lv,units,note,at', 'pid', 0, (q) => q.eq('user_id', uid)) : [],
+    ]);
+    const mySubs = inc ? snap.subs.filter((s) => s.id <= top).concat(subs) : subs, ids = probs.map((r) => r.id);
+    const next = { ids, books, stats, subs: mySubs, votes, me, full: inc ? snap.full : Date.now(), claim: snap.claim, top: mySubs.reduce((m, s) => Math.max(m, s.id), 0) };
+    const sig = (x) => JSON.stringify([x.ids, x.books, x.stats, x.subs, x.votes, x.me]);
+    const same = !moved && !!snap.ids && sig(next) === sig(snap);
+    if (!same || !inc) cput('snap:' + uid, next);
+    const d = build({ probs, secrets, books, stats, subs: mySubs, votes, me }); d.same = same; d.uid = uid;
     return d;
   };
   function merge(p, s) {
@@ -156,6 +204,8 @@ window.MOJNet = (() => {
   }
   N.merge = merge;
 
+  /* 방금 낸 제출을 지난번 자료에 더해 둔다: 바로 다시 열어도 푼 것으로 보인다 (다음 접속 때 서버 기록으로 바뀐다) */
+  N.note = async (s) => { const k = 'snap:' + (N.user ? N.user.id : ''), x = await cget(k); if (x && x.subs) { x.subs.push({ id: s.id, pid: s.pid, answer: s.ans, verdict: s.v, created_at: new Date(s.at).toISOString() }); cput(k, x); } };
   N.submit = async (pid, answer) => {
     const { data, error } = await sb.functions.invoke('judge', { body: { pid, answer } });
     if (error) {
@@ -246,7 +296,11 @@ window.MOJNet = (() => {
     return data;
   };
   /* 채팅 실시간: 읽기 권한이 있는 줄만 서버가 보내 준다 */
-  N.chatWatch = (table, filter, cb) => { const ch = sb.channel(table + '-' + Date.now() + Math.random()).on('postgres_changes', Object.assign({ event: '*', schema: 'public', table }, filter ? { filter } : {}), cb).subscribe(); return () => sb.removeChannel(ch); };
+  N.chatWatch = (table, filter, cb, state) => { const ch = sb.channel(table + '-' + Date.now() + Math.random()).on('postgres_changes', Object.assign({ event: '*', schema: 'public', table }, filter ? { filter } : {}), cb).subscribe((st) => { if (state) state(st === 'SUBSCRIBED'); }); return () => sb.removeChannel(ch); };
+  /* 회원 번호 ↔ 아이디 (채팅에서 새 글이 오면 다시 묻지 않고 바로 이름을 붙인다) */
+  const names = new Map();
+  N.nameOf = async (id) => { if (N.user && N.me && id === N.user.id) return N.me.handle; if (!names.has(id)) { const { data } = await sb.from('profiles').select('id,handle').eq('id', id).maybeSingle(); if (!data) return ''; names.set(id, data.handle); } return names.get(id); };
+  N.uidOf = async (h) => { for (const [k, v] of names) if (v === h) return k; const { data } = await sb.from('profiles').select('id,handle').eq('handle', h).maybeSingle(); if (!data) return ''; names.set(data.id, data.handle); return data.id; };
   N.entries = async () => { const r = await sb.from('contest_entries').select('cid,uid'); return r.error ? null : r.data || []; };
   N.enter = async (cid) => must(sb.from('contest_entries').insert({ cid }), '대회에 입장하지 못했습니다.');
   N.contestPids = async () => {
@@ -265,8 +319,8 @@ window.MOJNet = (() => {
   N.onAuth = (cb) => sb.auth.onAuthStateChange((ev, session) => {
     if (ev !== 'SIGNED_OUT' && ev !== 'SIGNED_IN') return;
     const uid = session && session.user ? session.user.id : null;
-    if (uid === (N.user ? N.user.id : null) && (uid === null || N.me)) return; /* 이미 반영됨 */
-    setTimeout(async () => { N.user = session ? session.user : null; await loadMe(); cb(ev); }, 0);
+    if (!N.ready || (uid === (N.user ? N.user.id : null) && (uid === null || N.me))) return; /* 이미 반영됨 */
+    setTimeout(async () => { N.user = session ? session.user : null; await loadMe(); remember(); cb(ev); }, 0);
   });
 
   return N;

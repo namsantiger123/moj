@@ -48,9 +48,10 @@ window.MOJExt = (() => {
   /* ── MOJ 서버 (Supabase) ── */
   const SCOLS = ['notices', 'posts', 'replies', 'contests'];
   async function refresh(col) {
-    try { C.data[col] = await A.net.rows(col); } catch (e) { /* 다음에 다시 */ }
-    if (col === 'contests') await loadPids();
-    changed(col);
+    const was = C.loaded && JSON.stringify(C.data[col]);
+    try { C.data[col] = await A.net.rows(col); if (was !== JSON.stringify(C.data[col])) A.net.keep('soc-' + col, C.data[col]); } catch (e) { /* 다음에 다시 */ }
+    if (col === 'contests') { const p = JSON.stringify([CP, EN]); await loadPids(); if (p !== JSON.stringify([CP, EN])) { changed(col); return; } }
+    if (was !== JSON.stringify(C.data[col])) changed(col);
   }
   /* 실시간 연결이 끊겨도 화면에 들어올 때마다 새로 받는다 */
   const seen = {};
@@ -68,6 +69,8 @@ window.MOJExt = (() => {
     C.mode = 'server';
     COLS.forEach((c) => (C.data[c] = []));
     serverUser();
+    await Promise.all(SCOLS.map(async (c) => { const o = await A.net.cached('soc-' + c); if (o && !C.data[c].length) { C.data[c] = o; C.loaded = true; } }));
+    if (C.loaded) rerender();
     await Promise.all(SCOLS.map(refresh));
     C.loaded = true;
     SCOLS.forEach((col) => A.net.watch(col, () => refresh(col)));
@@ -248,7 +251,9 @@ window.MOJExt = (() => {
   const toLocalInput = (t) => { const d = new Date(t - new Date(t).getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16); };
   /* 서버에서는 문제 목록이 따로 있다 (시작 전에는 관리자만 받는다) */
   let CP = {};
-  async function loadPids() { if (C.mode === 'server') { try { CP = await A.net.contestPids(); } catch (e) { /* 다음에 */ } try { EN = (await A.net.entries()) || EN; } catch (e) { /* 다음에 */ } } }
+  let pidsDone; const pidsOk = new Promise((r) => { pidsDone = r; });
+  async function loadPids() { try { await loadPids0(); } finally { pidsDone(); } }
+  async function loadPids0() { if (C.mode === 'server') { try { CP = await A.net.contestPids(); } catch (e) { /* 다음에 */ } try { EN = (await A.net.entries()) || EN; } catch (e) { /* 다음에 */ } } }
   let EN = [];
   const myUid = () => (A.net && A.net.user ? A.net.user.id : null);
   const entered = (c) => C.mode !== 'server' || EN.some((e) => e.cid === c.id && e.uid === myUid());
@@ -626,12 +631,14 @@ window.MOJExt = (() => {
     if (needServer()) return;
     A.view.innerHTML = `<div class="ghead"><div><h1 class="pt">그룹</h1><p class="sub">함께 미션을 풀고 그룹 안에서 순위를 겨룹니다.</p></div>${C.canWrite ? '<div class="row"><button class="btn" id="gj" type="button">초대 코드로 가입</button><button class="btn pri" id="gm" type="button">그룹 만들기</button></div>' : '<a class="btn pri" href="#login">로그인하고 시작하기</a>'}</div><div id="glist"><p class="muted">불러오는 중…</p></div>`;
     if (C.canWrite) { document.getElementById('gj').addEventListener('click', askJoin); document.getElementById('gm').addEventListener('click', askNew); }
-    let gs; try { gs = await G('group_list'); } catch (e) { gs = e; }
-    const box = document.getElementById('glist'); if (!box) return;
+    const fill = (gs) => {
+      const box = document.getElementById('glist'); if (!box) return;
     if (gs instanceof Error) { box.innerHTML = `<div class="panel empty">${esc(gs.message)}</div>`; return; }
     const card = (g) => `<a class="panel gcard" href="#group-${g.id}"><b>${esc(g.name)}${g.joined && g.last_msg > lastRead(g.id) ? ' <span class="cst run">새 메시지</span>' : ''}</b><p>${esc(g.descr) || '<span class="muted">소개가 없습니다.</span>'}</p><span class="small muted">${g.n}명 · 그룹장 ${esc(g.owner)}${g.is_open ? '' : ' · 초대 전용'}</span></a>`;
     const my = gs.filter((g) => g.joined), ot = gs.filter((g) => !g.joined);
     box.innerHTML = `<h2 class="gh">내 그룹</h2>${my.length ? `<div class="ggrid">${my.map(card).join('')}</div>` : '<div class="panel empty">아직 가입한 그룹이 없습니다. 초대 코드가 있으면 바로 들어갈 수 있습니다.</div>'}${ot.length ? `<h2 class="gh">${C.admin ? '다른 그룹' : '공개 그룹'}</h2><div class="ggrid">${ot.map(card).join('')}</div>` : ''}`;
+    };
+    A.net.fast('groups', () => G('group_list'), fill).catch(fill);
   };
 
   /* 미션 진행: 지정 문제는 마감 전에 맞힌 것(미리 푼 것 포함), 목표 개수는 기간 안에 새로 맞힌 것만 센다 */
@@ -690,38 +697,74 @@ window.MOJExt = (() => {
     return p ? `<a class="cprob" href="#p-${p.id}">${A.badge(p.lv)}<span>${A.inline(A.ptl(p))}</span></a>` : x.split('\n').map(A.inline).join('<br>');
   }).join('');
   let chatOff = null;
-  /* T: {key, load(before), say(글), unsay(번호), watch(cb), canDel} — 그룹 채팅과 친구 채팅이 같은 창을 쓴다 */
+  /* T: {key, load(before), say(글), unsay(번호), watch(cb), row(새 줄), canDel} — 그룹 채팅과 친구 채팅이 같은 창을 쓴다.
+     보낸 글은 서버 답을 기다리지 않고 바로 보이고, 상대 글은 실시간 알림에 실려 온 내용을 그대로 붙인다. */
   function chatPane(box, T, first, onUnread) {
     if (chatOff) chatOff();
-    const gid = T.key, me = A.net.me && A.net.me.handle, S = { ms: first, more: first.length === 50, busy: false };
+    const gid = T.key, me = A.net.me && A.net.me.handle, ck = 'chat-' + gid, S = { ms: first || [], more: !!first && first.length === 50, busy: false, out: [], wait: !first, live: false };
     box.innerHTML = `<div class="clog" role="log" aria-label="채팅" tabindex="0"></div><button class="btn sm cnew" type="button" hidden>새 메시지 보기</button>
       <div class="cprev" hidden></div><div class="ctools"><button class="btn sm" type="button" data-math>수식 넣기</button><button class="btn sm" type="button" data-prob>문제 공유</button></div><form class="csend"><textarea rows="1" maxlength="1000" placeholder="메시지 보내기" aria-label="메시지"></textarea><button class="btn pri" type="submit">보내기</button></form>`;
-    const log = box.querySelector('.clog'), nw = box.querySelector('.cnew'), ta = box.querySelector('textarea'), go = box.querySelector('.csend button');
+    const log = box.querySelector('.clog'), nw = box.querySelector('.cnew'), ta = box.querySelector('textarea');
     const open = () => !box.hidden && !document.hidden, top = () => (S.ms.length ? S.ms[S.ms.length - 1].id : 0), atEnd = () => log.scrollHeight - log.scrollTop - log.clientHeight < 60;
-    const unread = () => { if (open() && atEnd()) setRead(gid, top()); const r = lastRead(gid); onUnread(S.ms.filter((m) => m.id > r && m.by !== me && !m.gone).length); };
+    const unread = () => { if (S.wait) return; if (open() && atEnd()) setRead(gid, Math.max(top(), lastRead(gid))); const r = lastRead(gid); onUnread(S.ms.filter((m) => m.id > r && m.by !== me && !m.gone).length); };
     const day = (t) => { const d = new Date(t); return `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일`; }, hm = (t) => { const d = new Date(t); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+    const made = new Map(), html = (b) => { let h = made.get(b); if (h === undefined) { h = chatText(b); made.set(b, h); } return h; };
+    /* 서버에 들어간 것이 확인된 글은 '보내는 중' 목록에서 뺀다 */
+    const settle = () => { const used = new Set(); S.out = S.out.filter((o) => { const m = S.ms.find((x) => x.id > o.after && x.by === me && !used.has(x.id) && (x.body === o.body || x.gone)); if (m) used.add(m.id); return !m; }); };
     const draw = (end) => {
       const keep = end || atEnd(), y = log.scrollHeight - log.scrollTop;
       let pv = null;
-      log.innerHTML = (S.more ? '<button class="btn sm cmore" type="button">이전 메시지 보기</button>' : '') + (S.ms.length ? S.ms.map((m) => {
+      const all = S.ms.concat(S.out.map((o) => ({ id: 0, o, by: me, body: o.body, at: o.at })));
+      log.innerHTML = (S.more ? '<button class="btn sm cmore" type="button">이전 메시지 보기</button>' : '') + (all.length ? all.map((m) => {
         const nd = !pv || day(pv.at) !== day(m.at), same = !nd && pv.by === m.by && m.at - pv.at < 300000, my = m.by === me; pv = m;
-        return `${nd ? `<div class="cday"><span>${day(m.at)}</span></div>` : ''}<div class="cm${my ? ' my' : ''}${same ? ' same' : ''}">${same || my ? '' : `<a class="cby" href="#u/${encodeURIComponent(m.by)}">${esc(m.by)}</a>`}<div class="cl"><div class="cb${m.gone ? ' gone' : ''}">${m.gone ? '지운 메시지입니다' : chatText(m.body)}</div><span class="ct">${hm(m.at)}${!m.gone && (my || T.canDel) ? `<button class="linkbtn" type="button" data-cd="${m.id}">지우기</button>` : ''}</span></div></div>`;
-      }).join('') : '<div class="empty">아직 메시지가 없습니다. 첫 인사를 남겨 보세요.</div>');
+        const tail = m.o ? (m.o.err ? `<button class="linkbtn" type="button" data-re="${m.o.k}">다시 보내기</button><button class="linkbtn" type="button" data-dr="${m.o.k}">지우기</button>` : '<span>보내는 중</span>')
+          : `${hm(m.at)}${!m.gone && (my || T.canDel) ? `<button class="linkbtn" type="button" data-cd="${m.id}">지우기</button>` : ''}`;
+        return `${nd ? `<div class="cday"><span>${day(m.at)}</span></div>` : ''}<div class="cm${my ? ' my' : ''}${same ? ' same' : ''}${m.o ? (m.o.err ? ' err' : ' out') : ''}">${same || my ? '' : `<a class="cby" href="#u/${encodeURIComponent(m.by)}">${esc(m.by)}</a>`}<div class="cl"><div class="cb${m.gone ? ' gone' : ''}">${m.gone ? '지운 메시지입니다' : html(m.body)}</div><span class="ct">${tail}</span></div></div>`;
+      }).join('') : `<div class="empty">${S.wait ? '불러오는 중…' : '아직 메시지가 없습니다. 첫 인사를 남겨 보세요.'}</div>`);
       log.scrollTop = keep ? log.scrollHeight : log.scrollHeight - y;
       if (atEnd()) nw.hidden = true;
       log.querySelectorAll('[data-cd]').forEach((b) => A.armDelete(b, async () => { try { await T.unsay(+b.dataset.cd); await pull(); } catch (e) { A.toast(e.message); } }));
+      log.querySelectorAll('[data-re],[data-dr]').forEach((b) => b.addEventListener('click', () => {
+        const o = S.out.find((x) => x.k === +(b.dataset.re || b.dataset.dr)); if (!o) return;
+        S.out = S.out.filter((x) => x !== o); if (b.dataset.re) post(o.body); else draw();
+      }));
       const mr = log.querySelector('.cmore'); if (mr) mr.addEventListener('click', async () => { mr.disabled = true; try { const o = await T.load(S.ms[0].id); S.more = o.length === 50; S.ms = o.concat(S.ms); const h = log.scrollHeight; draw(); log.scrollTop = log.scrollHeight - h; } catch (e) { A.toast(e.message); mr.disabled = false; } });
       unread();
     };
-    const pull = async (end) => {
+    const show = (end) => { settle(); A.net.keep(ck, S.ms.slice(-50)); draw(end); };
+    const pull = async () => {
       if (S.busy) { S.again = true; return; } S.busy = true;
       try {
-        const n = await T.load(), was = top(), old = JSON.stringify(S.ms);
-        S.ms = (n.length === 50 ? S.ms.filter((m) => m.id < n[0].id) : []).concat(n);
-        if (JSON.stringify(S.ms) !== old || end) { const far = !end && !atEnd() && top() > was; draw(end); if (far && open()) nw.hidden = false; }
-      } catch (e) { /* 다음에 다시 */ }
+        const n = await T.load(), was = top(), old = JSON.stringify(S.ms), w = S.wait;
+        const low = n.length ? n[0].id : 0, high = n.length ? n[n.length - 1].id : 0;
+        /* 받는 사이 실시간으로 먼저 붙은 글(더 큰 번호)은 지키고, 화면에 없던 옛글 사이가 비면 새로 받은 것만 쓴다 */
+        const head = n.length === 50 && S.ms.some((m) => m.id >= low) ? S.ms.filter((m) => m.id < low) : [];
+        if (!head.length) S.more = n.length === 50;
+        S.ms = head.concat(n, S.ms.filter((m) => m.id > high && m.rt)); S.wait = false;
+        if (w || JSON.stringify(S.ms) !== old) { const far = !w && !atEnd() && top() > was; show(w); if (far && open()) nw.hidden = false; }
+      } catch (e) { if (S.wait) { log.innerHTML = `<div class="empty">${esc(e.message)}</div>`; } }
       S.busy = false; if (S.again) { S.again = false; pull(); }
     };
+    /* 실시간 알림: 내용이 함께 오므로 서버에 다시 묻지 않는다. 알아볼 수 없으면 새로 받는다 */
+    const got = async (ev) => {
+      S.live = true;
+      let m = null; try { m = ev && ev.new && ev.new.id && !S.wait ? await T.row(ev.new) : null; } catch (e) { m = null; }
+      if (m === false) return; /* 다른 대화의 글 */
+      if (!m || !m.by) { pull(); return; }
+      const i = S.ms.findIndex((x) => x.id === m.id), low = !atEnd();
+      if (i >= 0) { if (JSON.stringify([S.ms[i].body, S.ms[i].gone]) === JSON.stringify([m.body, m.gone])) return; S.ms[i] = m; }
+      else if (ev.eventType === 'UPDATE' && m.id < top()) return;
+      else { S.ms.push(m); S.ms.sort((x, y) => x.id - y.id); }
+      show(); if (i < 0 && low && m.by !== me && open()) nw.hidden = false;
+    };
+    let line = Promise.resolve(), kk = 0;
+    /* 보낸 차례가 뒤바뀌지 않게 한 줄로 보낸다 */
+    function post(body) {
+      const o = { k: ++kk, body, at: Date.now(), after: top() }; S.out.push(o); draw(true);
+      line = line.then(async () => {
+        try { await T.say(body); if (S.out.includes(o)) setTimeout(() => { if (S.out.includes(o)) pull(); }, S.live ? 700 : 0); } catch (er) { o.err = true; A.toast(er.message); draw(); }
+      });
+    }
     log.addEventListener('scroll', () => { if (atEnd()) { nw.hidden = true; unread(); } });
     nw.addEventListener('click', () => { log.scrollTop = log.scrollHeight; });
     const grow = () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight + 2, 140) + 'px'; };
@@ -733,24 +776,34 @@ window.MOJExt = (() => {
     box.querySelector('[data-prob]').addEventListener('click', () => askProblem((p) => put('#' + p.id)));
     const touch = matchMedia('(pointer:coarse)').matches;
     ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229 && !touch) { e.preventDefault(); box.querySelector('form').requestSubmit(); } });
-    box.querySelector('form').addEventListener('submit', async (e) => {
-      e.preventDefault(); const b = ta.value.trim(); if (!b || go.disabled) return; go.disabled = true;
-      try { await T.say(b); ta.value = ''; grow(); prev(); await pull(true); } catch (er) { A.toast(er.message); }
-      go.disabled = false; ta.focus();
+    box.querySelector('form').addEventListener('submit', (e) => {
+      e.preventDefault(); const b = ta.value.trim(); if (!b) return;
+      try { noSecret(b); } catch (er) { A.toast(er.message); return; }
+      ta.value = ''; grow(); prev(); post(b); ta.focus();
     });
-    const off = T.watch(() => pull()), vis = () => { if (!document.hidden) pull(); };
-    const t = setInterval(() => { if (!document.body.contains(box)) { if (chatOff) chatOff(); } else if (!document.hidden) pull(); }, 10000);
+    let on = false;
+    const off = T.watch(got, (st) => { if (st && !on) pull(); on = st; }), vis = () => { if (!document.hidden) pull(); };
+    /* 실시간 연결이 살아 있으면 가끔만, 아니면 자주 확인한다 */
+    let tick = 0;
+    const t = setInterval(() => { if (!document.body.contains(box)) { if (chatOff) chatOff(); return; } tick++; if (!document.hidden && !box.hidden && tick % (S.live && on ? 8 : on ? 2 : 1) === 0) pull(); }, 2500);
     document.addEventListener('visibilitychange', vis);
     chatOff = () => { clearInterval(t); document.removeEventListener('visibilitychange', vis); off(); chatOff = null; };
-    draw(true);
+    draw(true); pull();
     return { show: () => { log.scrollTop = log.scrollHeight; unread(); } };
   }
 
   /* 끝나지 않은 대회의 문제는 채팅으로 보내거나 미션에 넣을 수 없다 */
   const secretPid = (id) => C.data.contests.some((c) => ['soon', 'run'].includes(cstate(c)) && pidsOf(c).includes(+id));
   const noSecret = (b) => { const x = (b.match(/#\d{4,6}(?!\d)/g) || []).map((t) => +t.slice(1)).filter(secretPid); if (x.length) throw new Error(`대회가 끝나기 전에는 공유할 수 없는 문제입니다: ${x.join(', ')}번`); return b; };
-  const groupT = (gid, canDel) => ({ key: gid, canDel, load: (before) => G('group_chat', before ? { g: gid, before } : { g: gid }), say: async (b) => G('group_say', { g: gid, b: noSecret(b) }), unsay: (m) => G('group_unsay', { g: gid, m }), watch: (cb) => A.net.chatWatch('group_msgs', 'gid=eq.' + gid, cb) });
-  const dmT = (h) => ({ key: 'dm:' + h, canDel: false, load: (before) => G('dm_chat', before ? { h, before } : { h }), say: async (b) => G('dm_say', { h, b: noSecret(b) }), unsay: (m) => G('dm_unsay', { m }), watch: (cb) => A.net.chatWatch('dms', '', cb) });
+  const toMsg = (r, by) => ({ id: r.id, by, body: r.body, gone: !!r.gone, at: Date.parse(r.at), rt: 1 });
+  const groupT = (gid, canDel) => ({ key: gid, canDel, load: (before) => G('group_chat', before ? { g: gid, before } : { g: gid }), say: async (b) => { await pidsOk; return G('group_say', { g: gid, b: noSecret(b) }); }, unsay: (m) => G('group_unsay', { g: gid, m }),
+    row: async (r) => (+r.gid !== +gid ? false : toMsg(r, await A.net.nameOf(r.uid))), watch: (cb, st) => A.net.chatWatch('group_msgs', 'gid=eq.' + gid, cb, st) });
+  const dmT = (h) => {
+    const peer = A.net.uidOf(h).catch(() => '');
+    return { key: 'dm:' + h, canDel: false, load: (before) => G('dm_chat', before ? { h, before } : { h }), say: async (b) => { await pidsOk; return G('dm_say', { h, b: noSecret(b) }); }, unsay: (m) => G('dm_unsay', { m }),
+      row: async (r) => { const u = await peer, my = A.net.user && A.net.user.id; if (!u) return null; if (r.a === my && r.b === u) return toMsg(r, A.net.me.handle); return r.a === u && r.b === my ? toMsg(r, h) : false; },
+      watch: (cb, st) => A.net.chatWatch('dms', '', cb, st) };
+  };
   function askMath(done) {
     let mf;
     modal('수식 넣기', '<div class="mslot"></div>', '넣기', async () => { const v = mf.getValue2().replace(/\$/g, '').replace(/\n/g, ' ').trim(); if (!v) throw new Error('수식을 입력해 주세요.'); setTimeout(() => done('$' + v + '$'), 0); }, (d) => {
@@ -812,10 +865,17 @@ window.MOJExt = (() => {
     const n = FR ? FR.asked.length + FR.friends.filter(fNew).length : 0;
     document.querySelectorAll('header [data-nav=friends], #mbtn').forEach((a) => { let b = a.querySelector('.gun'); if (!n) { if (b) b.remove(); return; } if (!b) { b = document.createElement('b'); b.className = 'gun'; a.append(' ', b); } b.textContent = n; b.setAttribute('aria-label', '새 소식 ' + n + '개'); });
   }
-  async function loadFriends() { FR = await G('friend_list'); drawBadge(); return FR; }
+  let frW = 0;
+  async function loadFriends() { const id = A.net.user && A.net.user.id, x = await G('friend_list'); if (id !== (A.net.user && A.net.user.id)) return FR; FR = x; frW = id; A.net.keep('friends', FR); drawBadge(); return FR; }
+  /* 지난번 친구 목록이 있으면 바로 쓴다 */
+  async function knownFriends() { const id = A.net.user && A.net.user.id; if (FR && frW === id) return FR; const x = await A.net.cached('friends'); if (x && id === (A.net.user && A.net.user.id)) { FR = x; frW = id; drawBadge(); return FR; } return null; }
   function watchFriends() {
     const go = () => { if (C.mode === 'server' && A.net.me && !document.hidden) loadFriends().catch(() => {}); else if (!A.net.me) { FR = null; drawBadge(); } };
     go(); setInterval(go, 60000);
+    /* 새 글이 오면 60초를 기다리지 않고 알린다 */
+    let off = null, who = '', tm = 0;
+    const hook = () => { const id = (A.net.me && A.net.user && A.net.user.id) || ''; if (id === who) return; who = id; if (off) off(); off = id ? A.net.chatWatch('dms', 'b=eq.' + id, () => { clearTimeout(tm); tm = setTimeout(go, 300); }) : null; };
+    hook(); setInterval(hook, 2000);
   }
   const fRow = (x, on) => `<a class="fr${on === x.handle ? ' on' : ''}" href="#dm/${encodeURIComponent(x.handle)}"${on === x.handle ? ' aria-current="true"' : ''}><span class="fa" aria-hidden="true">${esc(x.handle[0].toUpperCase())}</span><span class="fm"><b>${esc(x.handle)}</b><small>${x.at ? (x.gone ? '지운 메시지' : (x.mine ? '나: ' : '') + esc(x.last.replace(/\$[^$]+\$/g, '[수식]').replace(/#(\d{4,6})/g, '[문제 $1]').slice(0, 60))) : '대화를 시작해 보세요'}</small></span><span class="ft">${x.at ? ago(x.at) : ''}${fNew(x) ? '<i aria-label="새 메시지"></i>' : ''}</span></a>`;
   function fSide(on) {
@@ -832,26 +892,27 @@ window.MOJExt = (() => {
     if (chatOff) chatOff();
     A.view.innerHTML = `<div class="ghead fhead"><h1 class="pt">친구</h1><button class="btn pri" id="fadd" type="button">친구 추가</button></div><div class="fwrap${on ? ' dm' : ''}"><section class="panel fside" id="fside"><p class="muted" style="padding:16px">불러오는 중…</p></section><section class="panel fchat" id="fchat">${on ? '' : '<div class="empty">왼쪽에서 친구를 고르면 대화가 열립니다.</div>'}</section></div>`;
     const side = document.getElementById('fside');
+    const paint = () => { if (!FR || !here()) return false; const h = fSide(on); if (side._h !== h) { side.innerHTML = h; side._h = h; } return true; };
     const draw = async () => {
-      try { await loadFriends(); } catch (e) { if (here()) side.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return false; }
-      if (!here()) return false; side.innerHTML = fSide(on); return true;
+      try { await loadFriends(); } catch (e) { if (here() && !FR) side.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return false; }
+      return paint();
     };
     document.getElementById('fadd').addEventListener('click', () => askFriend(draw));
     side.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-fy],[data-fn],[data-fc]'); if (!b) return; b.disabled = true; const x = b.dataset;
       try { if (x.fc) await G('friend_remove', { h: x.fc }); else await G('friend_answer', { h: x.fy || x.fn, yes: !!x.fy }); if (x.fy) A.toast(`${x.fy}님과 친구가 됐습니다.`); await draw(); } catch (er) { A.toast(er.message); b.disabled = false; }
     });
-    if (!(await draw()) || !on) return;
-    const box = document.getElementById('fchat'), f = FR.friends.find((x) => x.handle.toLowerCase() === on.toLowerCase());
+    const find = () => FR && FR.friends.find((x) => x.handle.toLowerCase() === (on || '').toLowerCase());
+    if (await knownFriends()) { if (!paint()) return; if (!on || find()) draw(); else if (!(await draw())) return; } else if (!(await draw())) return;
+    if (!on) return;
+    const box = document.getElementById('fchat'), f = find();
     if (!f) { box.innerHTML = `<div class="empty">${esc(on)}님과는 아직 친구가 아닙니다. <a href="#friends">친구 목록</a></div>`; return; }
     box.innerHTML = `<div class="fbar"><a class="fback" href="#friends" aria-label="친구 목록으로">←</a><a class="fn" href="#u/${encodeURIComponent(f.handle)}">${esc(f.handle)}</a><button class="linkbtn" type="button" id="fdel">친구 끊기</button></div><div class="gchat" id="gchat"></div>`;
     A.armDelete(document.getElementById('fdel'), async () => { try { await G('friend_remove', { h: f.handle }); A.toast('친구를 끊었습니다.'); location.hash = '#friends'; } catch (e) { A.toast(e.message); } });
-    const T = dmT(f.handle);
-    try {
-      const m = await T.load(); if (!here()) return;
-      let sum = ''; const mark = async () => { drawBadge(); const k = JSON.stringify([lastRead(T.key)]); if (k !== sum) { sum = k; await draw(); } };
-      chatPane(document.getElementById('gchat'), T, m, () => { mark(); });
-    } catch (e) { box.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+    const T = dmT(f.handle), old = await A.net.cached('chat-' + T.key); if (!here()) return;
+    let sum = '', tm = 0;
+    const mark = () => { drawBadge(); paint(); const k = String(lastRead(T.key)); if (k !== sum) { if (sum) { clearTimeout(tm); tm = setTimeout(() => { if (here()) draw(); }, 600); } sum = k; } };
+    chatPane(document.getElementById('gchat'), T, old, mark);
   }
   views.friends = () => friendsView('');
   views.dm = (h) => friendsView(h);
@@ -867,11 +928,23 @@ window.MOJExt = (() => {
     try { await loadFriends(); draw(); } catch (e) { w.remove(); }
   }
 
-  views.group = async (id) => {
+  views.group = async (id, again0) => {
     if (needServer()) return;
     const gid = +id, here = () => location.hash === '#group-' + id;
     if (!A.view.querySelector(`[data-group="${id}"]`)) A.view.innerHTML = '<p class="muted">불러오는 중…</p>';
-    let g, all, ms; try { [g, all, ms] = await Promise.all([G('group_view', { g: gid }), A.net.ranking(), G('group_mission_list', { g: gid })]); } catch (e) { if (here()) A.view.innerHTML = `<div class="panel empty">${esc(e.message)} <a href="#groups">그룹 목록</a></div>`; return; }
+    /* 지난번 화면을 먼저 보이고, 새로 받은 것이 다르면 다시 그린다. 채팅을 쓰는 중이면 그대로 둔다 */
+    const gk = 'group-' + id, old = again0 === true ? null : await A.net.cached(gk);
+    if (!here()) return;
+    if (old) groupPage(id, old);
+    let D; try { D = await Promise.all([G('group_view', { g: gid }), A.net.ranking(), G('group_mission_list', { g: gid })]); } catch (e) { if (here() && !old) A.view.innerHTML = `<div class="panel empty">${esc(e.message)} <a href="#groups">그룹 목록</a></div>`; return; }
+    A.net.keep(gk, D);
+    if (!here() || (old && JSON.stringify(old) === JSON.stringify(D))) return;
+    const ta = A.view.querySelector('.csend textarea'); if (old && ta && (ta.value.trim() || document.activeElement === ta)) return;
+    if (old && document.querySelector('dialog[open]')) return;
+    groupPage(id, D);
+  };
+  async function groupPage(id, [g, all, ms]) {
+    const gid = +id, here = () => location.hash === '#group-' + id;
     if (!here()) return;
     if (!g) { A.view.innerHTML = '<div class="panel empty">없는 그룹이거나 볼 수 없는 그룹입니다. <a href="#groups">그룹 목록</a></div>'; return; }
     const hs = new Set(g.members.map((m) => m.handle)), rows = A.rankRows(all.filter((u) => hs.has(u.handle))), own = g.is_owner || C.admin;
@@ -886,7 +959,7 @@ window.MOJExt = (() => {
         ${past.length ? `<details class="mpast"><summary>지난 미션 ${past.length}개</summary>${cards(past)}</details>` : ''}</section>${g.joined ? '<section class="panel gchat" id="gchat" role="tabpanel" aria-labelledby="gt-c" hidden></section>' : ''}</div>
       <aside class="side">${g.code ? `<div class="panel gcode"><span class="small muted">초대 코드</span><b>${esc(g.code)}</b><button class="btn sm" id="gcp">복사</button></div>` : ''}
         <div class="panel"><div class="ph"><h2>그룹 랭킹</h2></div><table class="mini"><tbody>${rows.map((x, i) => `<tr class="${A.net.me && A.net.me.handle === x.h ? 'mine' : ''}"><td>${i + 1}</td><td><a href="#u/${encodeURIComponent(x.h)}">${esc(x.h)}</a></td><td>${x.chip}</td><td>${x.r.total.toLocaleString()}</td></tr>`).join('')}</tbody></table></div></aside></div></div>`;
-    const again = () => views.group(id);
+    const again = () => views.group(id, true);
     const on = (k, fn, arm) => { const b = document.getElementById(k); if (!b) return; const run = async () => { try { await fn(); } catch (e) { A.toast(e.message); } }; if (arm) A.armDelete(b, run); else b.addEventListener('click', run); };
     on('gin', async () => { await G('group_join', { g: gid }); A.toast('가입했습니다.'); again(); });
     on('gout', async () => { await G('group_leave', { g: gid }); A.toast('탈퇴했습니다.'); location.hash = '#groups'; }, true);
@@ -906,9 +979,10 @@ window.MOJExt = (() => {
       const tab = (t) => { gTab[id] = t; document.getElementById('gmis').hidden = t === 'c'; cb.hidden = t !== 'c'; A.view.querySelectorAll('.gtabs button').forEach((b) => b.setAttribute('aria-selected', b.dataset.t === t)); if (t === 'c' && ch) ch.show(); };
       A.view.querySelectorAll('.gtabs button').forEach((b) => b.addEventListener('click', () => { tab(b.dataset.t); if (b.dataset.t === 'c') b.parentNode.scrollIntoView({ block: 'start' }); }));
       tab(gTab[id] || 'm');
-      try { const f = await G('group_chat', { g: gid }); if (!document.body.contains(cb)) return; ch = chatPane(cb, groupT(gid, g.is_owner), f, (n) => { un.hidden = !n; un.textContent = n >= 50 ? '50+' : n; }); } catch (e) { cb.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+      const f = await A.net.cached('chat-' + gid); if (!document.body.contains(cb)) return;
+      ch = chatPane(cb, groupT(gid, g.is_owner), f, (n) => { un.hidden = !n; un.textContent = n >= 50 ? '50+' : n; });
     }
-  };
+  }
 
   return {
     views,

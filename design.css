@@ -309,7 +309,7 @@ td .st,.l-status td:nth-child(5),.l-post td:nth-child(6),#arena .arank{white-spa
 .langsw button{min-height:32px;padding:0 12px;border:0;border-radius:7px;background:transparent;color:var(--mute);font:inherit;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
 .langsw button[aria-pressed=true]{background:var(--panel);color:var(--ink);box-shadow:var(--shadow)}
 .stmt[lang=ja]{font-family:"Hiragino Sans","Noto Sans JP","Yu Gothic",Meiryo,sans-serif}
-.janote{margin-top:18px;font-family:Pretendard,system-ui,sans-serif}
+.janote{margin-top:18px;font-family:"Pretendard Variable",Pretendard,system-ui,sans-serif}
 .janote summary{cursor:pointer;font-weight:600;min-height:36px}
 /* 영어 화면에서 CSS가 붙이는 글자 */
 :root[lang=en] table.ptable td.rt::before{content:"Accuracy "}
@@ -326,3 +326,7 @@ nav .nlang{display:none}
   #lbtn{display:none}
   header.open nav .nlang{display:block;padding:11px 4px;border:1px solid rgba(255,255,255,.35);border-radius:8px;background:transparent;color:#fff;font:inherit;font-size:15px;cursor:pointer}
 }
+
+/* 보내는 중·실패한 메시지 */
+.cm.out .cb{opacity:.65}.cm.err .cb{border:1px solid var(--bad);background:none}
+.today .tskip{background:transparent;border-color:rgba(255,255,255,.4);color:#fff}

@@ -4,7 +4,7 @@
 --ac:light-dark(#9A3412,#F0A27A);--ok:light-dark(#1E7A3B,#6FD08F);--bad:light-dark(#B42318,#FF8A80);--warn:light-dark(#8A5A00,#F2C94C)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Pretendard,"Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Pretendard Variable",Pretendard,"Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
 a{color:inherit}a:hover{color:var(--ac)}
 h1,h2,h3{line-height:1.2;margin:0}
 button,input,select,textarea{font:inherit;color:inherit}

@@ -4,19 +4,21 @@
   const J = window.MathJudge;
   const S = window.MOJStats;
   const view = document.getElementById('view');
-  const HAS_ML = !!window.MathfieldElement;
+  /* 수식 입력기는 무거워서 화면을 먼저 그린 뒤에 받는다 */
+  let HAS_ML = !!window.MathfieldElement;
   const N = window.MOJNet || { online: false };
   const ONLINE = !!N.online;
   const ADMIN = () => !ONLINE || N.isAdmin();
   const LOGGED = () => !ONLINE || !!N.me;
-  if (HAS_ML) {
+  const setupML = () => {
     try {
       MathfieldElement.fontsDirectory = new URL('vendor/mathlive/fonts/', location.href).href;
       MathfieldElement.soundsDirectory = null;
       MathfieldElement.plonkSound = null;
       MathfieldElement.keypressSound = null;
     } catch (e) { /* 기본값 사용 */ }
-  }
+  };
+  if (HAS_ML) setupML();
 
   /* ───────── 공용 도구 ───────── */
   const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -118,8 +120,13 @@
   }
 
   /* ───────── 통계 ───────── */
-  const byId = (id) => db.problems.find((p) => p.id === +id) || (db.hidden || []).find((p) => p.id === +id);
-  const subsOf = (pid) => db.subs.filter((s) => s.pid === pid);
+  /* 문제·제출 색인: 목록이 바뀐 때만 다시 만든다 */
+  const IX = {};
+  const idx = (k, src, make) => { const c = IX[k]; if (c && c.src === src && c.n === src.length) return c.v; const v = make(src); IX[k] = { src, n: src.length, v }; return v; };
+  const none = [];
+  const byId = (id) => idx('p', db.problems, (l) => new Map(l.map((p) => [p.id, p]))).get(+id) || (db.hidden || none).find((p) => p.id === +id);
+  const subIx = () => idx('s', db.subs, (l) => { const m = new Map(); for (const s of l) { const a = m.get(s.pid); if (a) a.push(s); else m.set(s.pid, [s]); } return m; });
+  const subsOf = (pid) => subIx().get(pid) || none;
   const solvedSet = () => new Set(db.subs.filter((s) => s.v === 'AC').map((s) => s.pid));
   const triedSet = () => new Set(db.subs.map((s) => s.pid));
   const myXp = () => [...solvedSet()].reduce((s, id) => { const p = byId(id); return s + (p ? M.levelOf(p.lv).xp : 0); }, 0);
@@ -156,7 +163,7 @@
       return mf;
     }
     const inp = document.createElement('input');
-    inp.type = 'text'; inp.value = value || ''; inp.placeholder = 'LaTeX로 입력 (예: \\frac{1}{2})';
+    inp.type = 'text'; inp.value = value || ''; inp.placeholder = 'LaTeX로 입력 (예: \\frac{1}{2})'; inp.setAttribute('data-raw-tex', '');
     inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && onEnter) { e.preventDefault(); onEnter(); } });
     inp.getValue2 = () => inp.value;
     return inp;
@@ -240,7 +247,7 @@
   const filt = { course: '', subject: '', tier: '', state: '' };
   const sortBy = { key: 'id', dir: 1 };
   /* ───────── 문제 언어: 한국어 / 영어(일본 본고사는 일본어 원문) ───────── */
-  const TR_V = 3, UI_V = 1;
+  const TR_V = 3, UI_V = 2;
   /* LG: 사이트 전체 언어, LJ: 일본 본고사 문제만 따로 고른 언어(없으면 LG를 따른다) */
   let LG = 'ko', LJ = null; const lazy = {};
   try { LG = localStorage.getItem('moj-lang') === 'alt' ? 'alt' : 'ko'; LJ = localStorage.getItem('moj-jp'); } catch (e) {}
@@ -310,7 +317,7 @@
     (V[name] || viewHome)();
     if (name === 'p' && window.MOJExt && MOJExt.arena) MOJExt.arena();
     /* 좁은 화면에서는 잔디를 최근 날짜 쪽으로 넘겨 둔다 */
-    document.querySelectorAll('.grass').forEach((g) => { const sc = g.parentElement; sc.scrollLeft = sc.scrollWidth; });
+    requestAnimationFrame(() => document.querySelectorAll('.grass').forEach((g) => { const sc = g.parentElement; sc.scrollLeft = sc.scrollWidth; }));
   }
   addEventListener('hashchange', route);
   const head = document.querySelector('header'), mbtn = document.getElementById('mbtn');
@@ -378,12 +385,29 @@
     return badge(lv, cls);
   }
 
+  /* 오늘 풀어 볼 문제: 날마다 정해진 차례로 고른다. 풀거나 넘기면 그다음 문제가 나온다 */
+  const dayNo = () => { const d = new Date(); return Math.floor((d.getTime() - d.getTimezoneOffset() * 6e4) / 864e5); };
+  const skips = () => { try { const x = JSON.parse(localStorage.getItem('moj-skip')); return x && x.d === dayNo() ? x.ids : []; } catch (e) { return []; } };
+  function pickToday(solved, lv) {
+    const day = dayNo(), t0 = new Date(); t0.setHours(0, 0, 0, 0);
+    const now = new Set(db.subs.filter((s) => s.v === 'AC' && s.at >= +t0).map((s) => s.pid)), skip = new Set(skips());
+    let pool = db.problems.filter((p) => !solved.has(p.id)); const allDone = !pool.length && db.problems.length > 0;
+    if (allDone) pool = db.problems.filter((p) => !now.has(p.id));
+    const fit = pool.filter((p) => (allDone ? p.lv >= 16 : lv < 1 ? p.lv <= 5 : p.lv >= lv - 5 && p.lv <= lv + 3)); if (fit.length > skip.size) pool = fit;
+    const left = pool.filter((p) => !skip.has(p.id)); if (left.length) pool = left;
+    const key = (p) => { let h = (p.id * 2654435761 + day * 40503) >>> 0; h ^= h >>> 15; h = Math.imul(h, 2246822519) >>> 0; h ^= h >>> 13; return h >>> 0; };
+    let today = null, best = Infinity; for (const p of pool) { const k = key(p); if (k < best) { best = k; today = p; } }
+    return { today, done: now.size, allDone };
+  }
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest || !e.target.closest('#tskip')) return;
+    const id = +e.target.closest('#tskip').dataset.id; try { localStorage.setItem('moj-skip', JSON.stringify({ d: dayNo(), ids: skips().concat(id) })); } catch (er) { /* 저장 불가 */ }
+    viewHome();
+  });
   function viewHome() {
     const solved = solvedSet();
     const r = S.rating(db), ut = S.userTier(r.total), st = S.streak(db);
-    const day = Math.floor(Date.now() / 864e5);
-    const pool = db.problems.filter((p) => !solved.has(p.id));
-    const today = (pool.length ? pool : db.problems)[day % Math.max(1, (pool.length ? pool : db.problems).length)];
+    const { today, done, allDone } = pickToday(solved, ut.lv);
     const recs = S.recommend(db, 5);
     const recent = [...db.problems].sort((a, b) => (b.created || 0) - (a.created || 0) || b.id - a.id).slice(0, 6);
     const counts = M.TIERS.map((t, i) => db.problems.filter((p) => Math.ceil(p.lv / 5) === i + 1).length);
@@ -391,11 +415,11 @@
     view.innerHTML = `
       <section class="hero">
         <div class="today">
-          ${today ? `<span class="k">오늘 풀어 볼 문제 · ${today.id}번</span>
+          ${today ? `<span class="k">${allDone ? '다시 풀어 볼 문제' : done ? '다음으로 풀어 볼 문제' : '오늘 풀어 볼 문제'} · ${today.id}번</span>
           <div class="row">${badge(today.lv)}<span class="small" style="opacity:.8">${esc(today.subject || '')}</span></div>
           <h2>${inline(ptl(today))}</h2>
           <div class="stmt">${renderStmt(pst(today))}</div>
-          <a class="btn pri" href="#p-${today.id}">풀러 가기</a>` : `<span class="k">오늘 풀어 볼 문제</span><h2>아직 문제가 없습니다</h2><a class="btn pri" href="#new">문제 만들기</a>`}
+          <div class="row"><a class="btn pri" href="#p-${today.id}">풀러 가기</a><button class="btn tskip" type="button" id="tskip" data-id="${today.id}">다른 문제</button></div>` : `<span class="k">오늘 풀어 볼 문제</span><h2>아직 문제가 없습니다</h2><a class="btn pri" href="#new">문제 만들기</a>`}
         </div>
         <a class="panel mecard" href="#profile" style="text-decoration:none">
           <div class="row" style="justify-content:space-between"><b style="font-size:18px">${esc(db.profile.name)}</b><span class="small muted">프로필 보기</span></div>
@@ -574,7 +598,7 @@
         try {
           const x = await N.submit(p.id, ans);
           r = { verdict: x.verdict, message: x.message, parts: x.parts };
-          s = { id: x.id, pid: p.id, ans, v: x.verdict, at: x.at };
+          s = { id: x.id, pid: p.id, ans, v: x.verdict, at: x.at }; N.note(s);
           if (db.stats) { const g = db.stats.get(p.id) || { tries: 0, acs: 0, solvers: 0 }; g.tries++; if (x.verdict === 'AC') g.acs++; db.stats.set(p.id, g); }
         } catch (e) {
           document.getElementById('result').innerHTML = `<div class="verdict FORMAT"><b>제출하지 못했습니다</b><small>${esc(e.message)}</small></div>`;
@@ -632,7 +656,7 @@
   function viewStatus() {
     if (ONLINE) {
       view.innerHTML = '<h1 class="pt">채점 현황</h1><p class="sub">모든 회원의 최근 제출입니다. 답 내용은 본인만 볼 수 있습니다.</p><div class="panel" id="stbox"><p class="muted">불러오는 중…</p></div>';
-      N.status(150).then((rows) => {
+      N.fast('status', () => N.status(150), (rows) => {
         const box = document.getElementById('stbox'); if (!box) return;
         box.innerHTML = rows.length ? `<div class="scroll"><table class="stack ln l-status"><thead><tr><th>제출</th><th>아이디</th><th>문제</th><th>결과</th><th>시각</th></tr></thead><tbody>${rows.map((s) => { const p = byId(s.pid); return `<tr><td class="n">${s.id}</td><td><a href="#u/${encodeURIComponent(s.handle)}">${esc(s.handle)}</a></td><td>${p ? `<a href="#p-${p.id}">${p.id} ${inline(ptl(p))}</a>` : s.pid}</td><td><span class="st ${esc(s.verdict)}">${VERDICT[s.verdict] || esc(s.verdict)}</span></td><td class="muted small">${fmtTime(Date.parse(s.created_at))}</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="empty">아직 제출이 없습니다.</div>';
       }).catch((e) => { const box = document.getElementById('stbox'); if (box) box.innerHTML = `<p class="muted">${esc(e.message)}</p>`; });
@@ -871,7 +895,7 @@
   function viewRank() {
     if (ONLINE) {
       view.innerHTML = '<h1 class="pt">랭킹</h1><p class="sub">레이팅 순입니다. 레이팅은 푼 문제 상위 200개의 난이도 합에 해결 수, 클래스, 난이도 기여 보너스를 더한 값입니다.</p><div class="panel" id="rkbox"><p class="muted">불러오는 중…</p></div>';
-      N.ranking().then((rows) => {
+      N.fast('rank', () => N.ranking(), (rows) => {
         const box = document.getElementById('rkbox'); if (!box) return;
         const list = rankRows(rows);
         box.innerHTML = `<div class="scroll"><table class="stack ln l-rank"><thead><tr><th>순위</th><th>아이디</th><th>티어</th><th>레이팅</th><th>클래스</th><th>푼 문제</th></tr></thead><tbody>${list.map((x, i) => `<tr${N.me && N.me.handle === x.h ? ' class="mine"' : ''}><td class="n">${i + 1}</td><td><a href="#u/${encodeURIComponent(x.h)}"><b>${esc(x.h)}</b></a></td><td>${tierChip(x.t.lv)}</td><td>${x.r.total.toLocaleString()}</td><td>${x.r.cls || '–'}</td><td>${x.r.solved}</td></tr>`).join('')}</tbody></table></div>`;
@@ -1284,31 +1308,78 @@
     }).catch((e) => { view.innerHTML = `<div class="panel empty">${esc(e.message)}</div>`; });
   }
 
-  async function reload() {
-    if (!ONLINE) return;
-    try { db = await N.load(); S.fit(db.problems); } catch (e) { toast(e.message); }
-    db.problems.forEach((p) => { if (p.opt) { p[p.type] = Object.assign({}, p.opt); if (p.type === 'form') p.expr = Object.assign({}, p.opt); } });
+  function setDb(d) {
+    d.problems.forEach((p) => { if (p.opt) { p[p.type] = Object.assign({}, p.opt); if (p.type === 'form') p.expr = Object.assign({}, p.opt); } });
+    db = d; S.fit(db.problems);
+  }
+  function whoAmI() {
     document.querySelectorAll('[data-nav=review]').forEach((a) => (a.hidden = !N.isAdmin()));
     document.querySelectorAll('[data-nav=data]').forEach((a) => (a.hidden = true));
-    if (window.MOJExt && MOJExt.userChanged) MOJExt.userChanged();
     drawMe();
+  }
+  let turn = 0;
+  /* 서버에서 새로 받는다. 화면에 보이는 것과 달라졌으면 참 */
+  async function reload() {
+    if (!ONLINE) return false;
+    const my = ++turn, was = db; let d;
+    try { d = await N.load(); } catch (e) { if (my === turn) toast(e.message); whoAmI(); return false; }
+    if (my !== turn || d.uid !== (N.user ? N.user.id : '')) return false; /* 그사이 다시 불렀거나 로그인이 바뀌었다 */
+    /* 받는 동안 낸 제출은 잃지 않는다 */
+    if (was.uid === d.uid) { const have = new Set(d.subs.map((s) => s.id)), top = d.subs.reduce((m, s) => Math.max(m, s.id), 0); was.subs.forEach((s) => { if (s.id > top && !have.has(s.id)) d.subs.push(s); }); }
+    setDb(d); whoAmI();
+    if (window.MOJExt && MOJExt.userChanged) MOJExt.userChanged();
+    return !d.same;
+  }
+  /* 뒤에서 받은 자료로 화면을 다시 그린다. 입력하던 것이 있으면 건드리지 않는다 */
+  function refreshView() {
+    const h = (location.hash || '#home').slice(1).replace(/-\d+$/, ''), a = document.activeElement;
+    const empty = !!view.querySelector('[data-wait]') || /없는 문제입니다/.test(view.textContent.slice(0, 80));
+    if (!empty) {
+      if (/^(edit|new|write|bookedit|account|login|sync|dm\/|group|friends|contest|review|data)/.test(h)) return;
+      if (a && view.contains(a) && /^(INPUT|TEXTAREA|SELECT|MATH-FIELD)$/.test(a.tagName)) return;
+      if ([...view.querySelectorAll('math-field,#slots input')].some((x) => (x.value || '').trim()) || (h === 'p' && view.querySelector('.verdict,details[open],dialog'))) return;
+    }
+    route(true);
   }
 
   /* 예시 문제의 채점 옵션 자리 맞추기 */
   db.problems.forEach((p) => { if (p.opt) { p[p.type] = Object.assign({}, p.opt); if (p.type === 'form') p.expr = Object.assign({}, p.opt); } });
   const API = { inline, ptl, T_, db: () => db, save, byId, toast, route, renderStmt, fmtTime, badge, armDelete: armDelete2, upsertLive, solvedSet, M, view, net: N, online: ONLINE, reload, rankRows, mathField, attachKeypad };
+  /* 화면을 그린 뒤 수식 입력기를 받고, 입력칸이 있는 화면이면 바꿔 끼운다 */
+  async function bringML() {
+    if (HAS_ML) return;
+    try { await load1('vendor/mathlive/mathlive.min.js'); await customElements.whenDefined('math-field'); } catch (e) { return; }
+    HAS_ML = !!window.MathfieldElement; if (!HAS_ML) return;
+    setupML();
+    if (/^#(p-|new|edit)/.test(location.hash) && view.querySelector('[data-raw-tex]') && ![...view.querySelectorAll('[data-raw-tex]')].some((x) => x.value.trim() || x === document.activeElement)) route(true);
+  }
+  const soon = (f) => (window.requestIdleCallback ? requestIdleCallback(f, { timeout: 1200 }) : setTimeout(f, 200));
+  const needML = () => /^#(p-|new|edit)/.test(location.hash);
   if (ONLINE) {
-    view.innerHTML = '<div class="panel empty">서버에서 문제를 불러오는 중…</div>';
+    view.innerHTML = '<div class="panel empty" data-wait>서버에서 문제를 불러오는 중…</div>';
     (async () => {
-      try { await N.init(); } catch (e) { /* 로그인 정보 없음 */ }
-      await reload();
+      let shown = false;
+      const start = (d) => { setDb(d); whoAmI(); shown = true; route(); if (needML()) bringML(); };
+      const langs = bootLang();
+      const snap = await N.peek().catch(() => null), who = N.user ? N.user.id : '';
       if (window.MOJExt) MOJExt.init(API);
-      await bootLang();
+      if (snap) { await langs; start(snap); }
+      const real = N.init().catch(() => { /* 로그인 정보 없음 */ });
+      if (!snap) {
+        /* 처음 온 브라우저: 함께 올려 둔 문제 묶음으로 먼저 그리고, 서버 자료는 이어서 받는다 */
+        try { const b = await N.base(); await langs; await real; if (N.me) b.profile = { name: N.me.handle }; start(b); } catch (e) { /* 서버 자료를 기다린다 */ }
+      }
+      await real; N.ready = true;
+      if (shown && (!snap || who !== (N.user ? N.user.id : ''))) { whoAmI(); if (window.MOJExt) MOJExt.userChanged(); if (/^#(dm|friends|group|contest|board|post|write|notices|review|rank|status|u\/)/.test(location.hash)) route(true); }
+      const diff = await reload(); await langs;
+      if (!shown) route(); else if (diff) refreshView();
       N.onAuth(async () => { await reload(); route(true); });
-      route();
+      if (needML()) bringML(); else soon(bringML);
+      if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => {});
     })();
   } else {
     if (window.MOJExt) MOJExt.init(API);
-    bootLang().then(() => route());
+    bootLang().then(() => { route(); if (needML()) bringML(); else soon(bringML); });
   }
+  addEventListener('hashchange', () => { if (needML()) bringML(); });
 }

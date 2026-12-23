@@ -12,8 +12,10 @@
   const DAY = 864e5;
 
   /* 첫 정답 기록: pid → 처음 맞힌 시각 */
+  const FA = new WeakMap(), RT = new WeakMap();
   function firstAC(db) {
-    const m = new Map();
+    const c = FA.get(db.subs); if (c && c.n === db.subs.length) return c.m;
+    const m = new Map(); FA.set(db.subs, { n: db.subs.length, m });
     for (const s of db.subs) if (s.v === 'AC' && !m.has(s.pid)) m.set(s.pid, s.at);
     return m;
   }
@@ -38,6 +40,11 @@
   }
 
   function rating(db) {
+    const vn = Object.keys(db.votes || {}).length, c = RT.get(db.subs);
+    if (c && c.p === db.problems && c.pn === db.problems.length && c.n === db.subs.length && c.v === vn) return c.r;
+    const r = rating0(db); RT.set(db.subs, { p: db.problems, pn: db.problems.length, n: db.subs.length, v: vn, r }); return r;
+  }
+  function rating0(db) {
     const P = byId(db);
     const solved = [...firstAC(db).keys()].map((id) => P.get(id)).filter(Boolean);
     const lvs = solved.map((p) => p.lv).sort((a, b) => b - a);
@@ -116,10 +123,11 @@
     const P = byId(db);
     const solved = new Set(firstAC(db).keys());
     const tried = new Set(db.subs.map((s) => s.pid));
-    const rows = [];
+    const rows = [], at = new Map();
+    db.problems.forEach((p) => new Set(p.units || []).forEach((u) => { const k = p.subject + '|' + u, a = at.get(k); if (a) a.push(p); else at.set(k, [p]); }));
     Object.entries(M.TAXO).forEach(([course, subs]) => Object.entries(subs).forEach(([subject, units]) => {
       units.forEach((unit) => {
-        const ps = db.problems.filter((p) => p.subject === subject && (p.units || []).includes(unit));
+        const ps = at.get(subject + '|' + unit) || [];
         const s = ps.filter((p) => solved.has(p.id));
         const lvs = s.map((p) => p.lv).sort((a, b) => b - a);
         rows.push({ course, subject, unit, total: ps.length, solved: s.length, tried: ps.filter((p) => tried.has(p.id)).length,
