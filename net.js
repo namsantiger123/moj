@@ -107,6 +107,7 @@ window.MOJNet = (() => {
     for (const rows of await Promise.all(parts.map((c) => must(sb.from(table).select(cols).in('id', c), '목록을 불러오지 못했습니다.')))) out.push(...rows);
     return out;
   }
+  let full = null, last = 0; /* 관리자: 방금 받은 전체 자료(반영할 때 다시 받지 않는다) */
   async function cachedProblems(withSecrets, hint) {
     const skey = withSecrets ? 'sec2:' + N.user.id : '';
     const [list, cache, scache] = await Promise.all([all('problems', 'id,updated_at', 'id', hint), cget('problems'), skey ? cget(skey) : null]);
@@ -123,7 +124,9 @@ window.MOJNet = (() => {
     if (need.size || Object.keys(old).length !== list.length) cput('problems', { rows });
     const secN = isAdmin() ? freshSec.length : Math.abs(freshSec.length - Object.keys(oldSec).length);
     if (skey && (freshSec.length || secN || need.size)) cput(skey, sec);
-    return { probs: list.map((r) => rows[r.id] && rows[r.id].r).filter(Boolean), secrets: Object.values(sec), moved: need.size + secN };
+    const res = { probs: list.map((r) => rows[r.id] && rows[r.id].r).filter(Boolean), secrets: Object.values(sec), moved: need.size + secN, at: Date.now() };
+    last = list.length; if (withSecrets && isAdmin()) full = res;
+    return res;
   }
   /* 정답·해설: 볼 수 있는 것만 서버가 준다. 관리자는 바뀐 것만 다시 받는다 */
   async function secretRows(list, need, oldSec) {
@@ -250,41 +253,63 @@ if (!isAdmin()) return all('problem_secrets', 'id,answers,solution', 'id'); /* �
     const data = Object.assign({}, rows[0].data, { lv }, rubric ? { rubric } : {});
     await must(sb.from('problems').update({ data, updated_at: new Date().toISOString() }).eq('id', id), '난이도를 바꾸지 못했습니다.');
   };
-  N.applyPack = async (pack, log) => {
-    const chunk = (a, k) => { const r = []; for (let i = 0; i < a.length; i += k) r.push(a.slice(i, i + k)); return r; };
-    const canon = (v) => Array.isArray(v) ? '[' + v.map(canon).join(',') + ']' : v && typeof v === 'object' ? '{' + Object.keys(v).sort().map((k) => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}' : JSON.stringify(v);
-    const fetchAll = async (t, cols) => { const out = []; for (let o = 0; ; o += 1000) { const r = await sb.from(t).select(cols).order('id').range(o, o + 999); if (r.error) return null; out.push(...r.data); if (r.data.length < 1000) break; } return out; };
-    log('서버의 기존 문제와 비교하는 중');
-    const oldP = await fetchAll('problems', 'id,data,status'), oldS = await fetchAll('problem_secrets', 'id,answers,solution');
-    const pm = new Map((oldP || []).map((r) => [r.id, canon(r.data) + '|' + r.status]));
-    /* 이미 있는 문제의 난이도(레벨·채점표)는 서버 값을 지킨다. 묶음이 일부러 바꾸려는 것만 setLevels에 적는다 */
-    const setLv = new Set(pack.setLevels || []); let kept = 0;
-    const om = new Map((oldP || []).map((r) => [r.id, r.data || {}]));
-    pack = Object.assign({}, pack, { problems: pack.problems.map((p) => {
-      const o = om.get(p.id); if (!o || o.lv == null || setLv.has(p.id)) return p;
-      if (o.lv !== p.data.lv) kept++;
-      const data = Object.assign({}, p.data, { lv: o.lv }); if (o.rubric) data.rubric = o.rubric; else delete data.rubric;
-      return Object.assign({}, p, { data });
-    }) });
-    if (kept) log(`서버에서 바꾼 난이도 ${kept}개는 그대로 둡니다`);
-    const sm = new Map((oldS || []).map((r) => [r.id, canon(r.answers) + '|' + (r.solution || '')]));
-    const probs = oldP ? pack.problems.filter((p) => pm.get(p.id) !== canon(p.data) + '|' + p.status) : pack.problems;
-    const secs = oldS ? pack.secrets.filter((s) => sm.get(s.id) !== canon(s.answers) + '|' + (s.solution || '')) : pack.secrets;
-    /* 해설만 바뀐 문제도 고친 시각을 새로 적어야 저장해 둔 옛 해설을 버린다 */
-    const have = new Set(probs.map((p) => p.id)), onlySol = new Set(secs.map((x) => x.id).filter((id) => !have.has(id)));
-    log(`바뀐 문제 ${probs.length}개, 바뀐 정답·해설 ${secs.length}개 (전체 ${pack.problems.length}개 중)`);
-    for (const c of chunk(probs.map((p) => Object.assign({}, p, { updated_at: new Date().toISOString() })), 100)) { await must(sb.from('problems').upsert(c), '문제를 올리지 못했습니다.'); log('문제 ' + c[c.length - 1].id + '번까지'); }
-    if (pack.hiddenProblems && pack.hiddenProblems.length) { await must(sb.from('problems').upsert(pack.hiddenProblems.map((p) => Object.assign({}, p, { updated_at: new Date().toISOString() }))), '대회 문제를 올리지 못했습니다.'); log('대회 문제 ' + pack.hiddenProblems.length + '개 (시작 전 비공개)'); }
-    for (const c of chunk(secs, 100)) await must(sb.from('problem_secrets').upsert(c), '정답을 올리지 못했습니다.');
-    log('정답 저장');
-    for (const c of chunk(pack.problems.filter((p) => onlySol.has(p.id)).map((p) => Object.assign({}, p, { updated_at: new Date().toISOString() })), 100)) await must(sb.from('problems').upsert(c), '해설이 바뀐 문제를 표시하지 못했습니다.');
-    for (const c of chunk(pack.deleteProblems || [], 150)) { await must(sb.from('problems').delete().in('id', c), '문제를 지우지 못했습니다.'); log('빠진 문제 ' + c.length + '개 정리'); }
-    const keep = pack.books.map((b) => b.id);
-    await must(sb.from('books').delete().not('id', 'in', '(' + keep.join(',') + ')'), '문제집을 정리하지 못했습니다.');
-    await must(sb.from('books').upsert(pack.books), '문제집을 올리지 못했습니다.');
-    log('문제집 저장');
-    if (pack.contests && pack.contests.length) { await must(sb.from('contests').upsert(pack.contests), '대회를 올리지 못했습니다.'); await must(sb.from('contest_secret').upsert(pack.contestSecret || []), '대회 문제 목록을 올리지 못했습니다.'); log('대회 ' + pack.contests.length + '개 저장'); }
-    if (N.isSuper()) { try { await sb.rpc('claim_all_ac'); log('관리자 전체 정답 처리'); } catch (e) {} }
+  /*HASH*/
+  /* 문제 하나의 지문. 난이도(lv·rubric)는 서버에서 고칠 수 있으므로 뺀다 */
+  const canon = (v) => (Array.isArray(v) ? '[' + v.map(canon).join(',') + ']' : v && typeof v === 'object' ? '{' + Object.keys(v).sort().map((k) => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}' : JSON.stringify(v));
+  const phash = (p, s) => {
+    const d = Object.assign({}, p.data); delete d.lv; delete d.rubric;
+    const t = canon(d) + '|' + p.status + '|' + (s ? canon(s.answers) + '|' + (s.solution || '') : '');
+    let a = 0xdeadbeef, b = 0x41c6ce57;
+    for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
+    a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+    return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
+  };
+  /*END*/
+  const chunk = (a, k) => { const r = []; for (let i = 0; i < a.length; i += k) r.push(a.slice(i, i + k)); return r; };
+  /* 새로 만든 문제 반영: 목차의 지문과 서버에서 받아 둔 문제를 견주어, 다른 것이 든 조각만 받아 그 문제만 올린다 */
+  N.syncPack = async (hex, step) => {
+    if (!/^[0-9a-f]{32}$/i.test(hex)) throw Object.assign(new Error('열쇠는 32자리입니다.'), { key: 1 });
+    const ck = await crypto.subtle.importKey('raw', new Uint8Array(hex.match(/../g).map((h) => parseInt(h, 16))), 'AES-GCM', false, ['decrypt']);
+    const open = async (url, opt) => {
+      const r = await fetch(url, opt); if (!r.ok) throw new Error('새 문제 파일을 받지 못했습니다. 잠시 뒤 다시 눌러 주세요.');
+      const buf = new Uint8Array(await r.arrayBuffer()); let pt;
+      try { pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.slice(0, 12) }, ck, buf.slice(12)); } catch (e) { throw Object.assign(new Error('열쇠가 맞지 않습니다.'), { key: 1 }); }
+      return JSON.parse(await new Response(new Blob([pt]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
+    };
+    step(0.1, '바뀐 문제를 찾는 중');
+    const recent = full && Date.now() - full.at < 60000 ? full : null;
+    const [ix, cur] = await Promise.all([open('sync/index.bin?t=' + Date.now(), { cache: 'no-store' }), recent || cachedProblems(true, (last || 0))]);
+    const om = new Map(cur.probs.map((r) => [r.id, r])), os = new Map(cur.secrets.map((x) => [x.id, x]));
+    const force = new Set(ix.setLevels), ids = Object.keys(ix.h).map(Number).filter((id) => force.has(id) || !om.has(id) || phash(om.get(id), os.get(id)) !== ix.h[id]);
+    const want = new Set(ids), out = { total: ix.n, added: [], fixed: [], gone: 0 };
+    const gone = ix.del.filter((id) => om.has(id));
+    const bk = (b) => canon([b.id, b.title, b.descr || '', b.pids || []]);
+    const books = await must(sb.from('books').select('id,title,descr,pids'), '문제집을 불러오지 못했습니다.'), bm = new Map(books.map((b) => [b.id, bk(b)]));
+    const nb = ix.books.filter((b) => bm.get(b.id) !== bk(b));
+    if (ids.length) {
+      step(0.4, `문제 ${ids.length}개를 받는 중`);
+      const items = [];
+      for (const c of chunk([...new Set(ids.map((id) => Math.floor(id / 50)))], 12)) (await Promise.all(c.map((k) => open(`sync/s/${k}.bin?h=${ix.v[k]}`)))).forEach((x) => items.push(...x.filter((y) => want.has(y.p.id))));
+      const now = new Date().toISOString(), rows = [], hid = [];
+      items.forEach(({ p }) => {
+        const o = om.get(p.id), data = Object.assign({}, p.data);
+        if (o && o.data && o.data.lv != null && !force.has(p.id)) { data.lv = o.data.lv; if (o.data.rubric) data.rubric = o.data.rubric; else delete data.rubric; }
+        const row = { id: p.id, data, status: p.status, updated_at: now };
+        if (!p.hidden_until) (o ? out.fixed : out.added).push({ id: p.id, title: data.title });
+        if (p.hidden_until && !o) hid.push(Object.assign(row, { hidden_until: p.hidden_until })); else rows.push(row);
+      });
+      full = null; let done = 0; const secs = items.map((x) => x.s).filter(Boolean), all2 = rows.length + secs.length + hid.length;
+      const put = async (t, list, msg) => { for (const g of chunk(chunk(list, 50), 4)) { await Promise.all(g.map((c) => must(sb.from(t).upsert(c), msg))); done += g.reduce((n, c) => n + c.length, 0); step(0.5 + 0.45 * done / all2, `문제 ${ids.length}개를 올리는 중`); } };
+      /* 정답을 먼저 넣을 수는 없다(문제 줄이 있어야 한다). 정답까지 넣은 뒤에야 끝난 것으로 본다 */
+      if (hid.length) await put('problems', hid, '대회 문제를 올리지 못했습니다.');
+      await put('problems', rows, '문제를 올리지 못했습니다.');
+      await put('problem_secrets', secs, '정답을 올리지 못했습니다.');
+    }
+    for (const c of chunk(gone, 150)) await must(sb.from('problems').delete().in('id', c), '문제를 지우지 못했습니다.');
+    if (gone.length) { full = null; out.gone = gone.length; }
+    if (nb.length) await must(sb.from('books').upsert(nb), '문제집을 올리지 못했습니다.');
+    if (out.added.length && N.isSuper()) sb.rpc('claim_all_ac').then(() => {}, () => {});
+    return out;
   };
   N.deleteProblem = async (id) => must(sb.from('problems').delete().eq('id', id), '문제를 지우지 못했습니다.');
   N.review = async (pid, approve, lv, why) => must(sb.rpc('review_problem', { pid, approve, lv: lv || 0, why: why || '' }), '처리하지 못했습니다.');

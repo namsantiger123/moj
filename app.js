@@ -272,7 +272,7 @@
   const filt = { course: '', subject: '', tier: '', state: '' };
   const sortBy = { key: 'id', dir: 1 };
   /* ───────── 문제 언어: 한국어 / 영어(일본 본고사는 일본어 원문) ───────── */
-  const TR_V = 20, UI_V = 2;
+  const TR_V = 20, UI_V = 3;
   /* LG: 사이트 전체 언어, LJ: 일본 본고사 문제만 따로 고른 언어(없으면 LG를 따른다) */
   let LG = 'ko', LJ = null; const lazy = {};
   try { LG = localStorage.getItem('moj-lang') === 'alt' ? 'alt' : 'ko'; LJ = localStorage.getItem('moj-jp'); } catch (e) {}
@@ -797,29 +797,34 @@
     const lv = +document.getElementById('lvsel').value;
     try { await N.setLevel(+m[1], lv); toast('난이도를 바꿨습니다.'); await reload(); route(); } catch (er) { toast(er.message); }
   });
-  /* 관리자: 새로 만든 문제 묶음(sync/pack.bin)을 서버에 반영 */
+  /* 관리자: 새로 만든 문제를 서버에 반영. 열쇠가 기억되어 있으면 화면을 여는 것만으로 시작한다 */
+  let bootDone; const boot = new Promise((r) => { bootDone = r; }); let syncing = null;
   function viewSync() {
-    if (!ONLINE || !N.isAdmin()) { view.innerHTML = '<div class="panel empty">관리자만 쓸 수 있습니다.</div>'; return; }
+    const page = (h) => { view.innerHTML = `<section class="panel ed syncp"><div class="ph"><h2>문제 반영</h2></div>${h}</section>`; };
+    const on = () => location.hash.startsWith('#sync');
+    const bar = (f, t) => { if (!on()) return; const b = view.querySelector('.syncp .pbar i'); if (!b) page('<div class="pbar"><i></i></div><p class="muted" id="sst" role="status"></p>'); view.querySelector('.syncp .pbar i').style.width = Math.round(f * 100) + '%'; document.getElementById('sst').textContent = t; };
     let key = ''; try { key = localStorage.getItem('moj-sync-key') || ''; } catch (e) {}
-    view.innerHTML = `<section class="panel ed"><div class="ph"><h2>문제 묶음 반영</h2></div>
-      <p class="small muted">새로 만든 문제와 정답을 서버에 올립니다. 열쇠는 한 번 넣으면 이 브라우저에 기억됩니다.</p>
-      <label class="f">열쇠<input type="text" id="sk" value="${esc(key)}" placeholder="32자리 열쇠"></label>
-      <div class="row"><button class="btn pri" id="sgo">반영하기</button></div><pre id="slog" class="small" style="white-space:pre-wrap"></pre></section>`;
-    const log = (t) => { document.getElementById('slog').textContent += t + '\n'; };
-    document.getElementById('sgo').addEventListener('click', async () => {
-      const k = document.getElementById('sk').value.trim();
-      try { localStorage.setItem('moj-sync-key', k); } catch (e) {}
+    const ask = (msg) => {
+      page(`${msg ? `<p>${esc(msg)}</p>` : ''}<label class="f">열쇠<input type="text" id="sk" value="${esc(key)}" placeholder="32자리 열쇠" autocomplete="off"></label><p class="small muted">한 번 넣으면 이 브라우저가 기억합니다.</p><div class="row"><button class="btn pri" id="sgo">반영하기</button></div>`);
+      document.getElementById('sgo').addEventListener('click', () => { key = document.getElementById('sk').value.trim(); try { localStorage.setItem('moj-sync-key', key); } catch (e) {} run(); });
+    };
+    const names = (t, a) => (a.length ? `<div><b>${t} ${a.length}개</b><ul class="synl">${a.slice(0, 30).map((p) => `<li><a href="#p-${p.id}">${p.id}. ${inline(p.title)}</a></li>`).join('')}</ul>${a.length > 30 ? `<p class="small muted">그 밖에 ${a.length - 30}개</p>` : ''}</div>` : '');
+    async function run() {
+      if (!syncing) { bar(0.1, '바뀐 문제를 찾는 중'); syncing = N.syncPack(key, bar).finally(() => { syncing = null; }); } else bar(0.3, '반영하는 중');
       try {
-        log('묶음을 받는 중…');
-        const buf = new Uint8Array(await (await fetch('sync/pack.bin?t=' + Date.now(), { cache: 'no-store' })).arrayBuffer());
-        const ck = await crypto.subtle.importKey('raw', new Uint8Array(k.match(/../g).map((h) => parseInt(h, 16))), 'AES-GCM', false, ['decrypt']);
-        const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.slice(0, 12) }, ck, buf.slice(12));
-        const pack = JSON.parse(await new Response(new Blob([pt]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
-        log(`문제 ${pack.problems.length}개, 문제집 ${pack.books.length}개`);
-        await N.applyPack(pack, log);
-        log('끝났습니다.'); await reload();
-      } catch (e) { log('실패: ' + (e.message || e)); }
-    });
+        const r = await syncing, any = r.added.length + r.fixed.length + r.gone;
+        if (any) reload();
+        if (on()) page(`<p><b>${any ? '반영했습니다.' : '이미 최신입니다.'}</b> <span class="muted">문제 ${r.total}개</span></p>${names('새 문제', r.added)}${names('고친 문제', r.fixed)}${r.gone ? `<p class="small muted">뺀 문제 ${r.gone}개</p>` : ''}`);
+      } catch (e) {
+        if (!on()) { toast(e.message || String(e)); return; }
+        if (e.key) { ask(e.message); return; }
+        page(`<p>반영하지 못했습니다. ${esc(e.message || e)}</p><div class="row"><button class="btn pri" id="sre">다시 하기</button></div>`);
+        document.getElementById('sre').addEventListener('click', run);
+      }
+    }
+    const go = () => { if (!on()) return; if (!ONLINE || !N.isAdmin()) { page('<p>관리자로 로그인해야 쓸 수 있습니다.</p>'); return; } if (key) run(); else ask(''); };
+    if (!ONLINE) { go(); return; }
+    bar(0.05, '준비하는 중'); boot.then(go);
   }
   function viewProfile(other) {
     if (ONLINE && !N.me && !other) { location.hash = '#login'; return; }
@@ -940,7 +945,7 @@
     const counts = {};
     db.problems.forEach((p) => { counts[p.lv] = (counts[p.lv] || 0) + 1; });
     view.innerHTML = `<h1 class="pt">티어</h1>
-      <p class="sub">문제 난이도는 피타고라스부터 리만까지 6티어, 티어마다 V(쉬움)부터 I(어려움)까지 5단계로 모두 30단계입니다. 내 티어는 solved.ac처럼 레이팅으로 정합니다. 레이팅은 푼 문제 중 어려운 순서로 200개의 단계 번호를 더하고, 푼 문제 수·클래스·난이도 기여 보너스를 더한 값입니다. 레이팅 경계는 solved.ac보다 넓게 잡아서 티어가 천천히 오릅니다. 높은 티어에 가려면 어려운 문제를 많이 풀어야 합니다.</p>
+      <p class="sub">문제 난이도는 피타고라스부터 리만까지 6티어, 티어마다 V(쉬움)부터 I(어려움)까지 5단계로 모두 30단계입니다. 내 티어는 레이팅으로 정합니다. 레이팅은 푼 문제 중 어려운 순서로 200개의 단계 번호를 더하고, 푼 문제 수·클래스·난이도 기여 보너스를 더한 값입니다. 높은 티어에 가려면 어려운 문제를 많이 풀어야 합니다.</p>
       <div class="panel"><div class="scroll"><table class="ladder"><thead><tr><th>단계</th><th>이름</th><th style="text-align:right">문제 점수</th><th style="text-align:right">문제 XP</th><th style="text-align:right">이 티어가 되는 레이팅</th><th style="text-align:right">문제 수</th></tr></thead>
       <tbody>${M.LEVELS.slice().reverse().map((L) => `<tr class="${L.lv === ut.lv ? 'mine' : ''}"><td>${badge(L.lv)}</td><td>${esc(L.label)}${L.lv === ut.lv ? ' <span class="chip on">지금 내 티어</span>' : ''}</td><td class="x">${L.lv}</td><td class="x">${L.xp.toLocaleString()}</td><td class="x">${S.THRESH[L.lv - 1].toLocaleString()}</td><td class="x">${counts[L.lv] || 0}</td></tr>`).join('')}</tbody></table></div></div>`;
   }
@@ -1397,6 +1402,7 @@
       await real; N.ready = true;
       if (shown && (!snap || who !== (N.user ? N.user.id : ''))) { whoAmI(); if (window.MOJExt) MOJExt.userChanged(); if (/^#(dm|friends|group|contest|board|post|write|notices|review|rank|status|u\/)/.test(location.hash)) route(true); }
       const diff = await reload(); await langs;
+      bootDone();
       if (!shown) route(); else if (diff) refreshView();
       N.onAuth(async () => { await reload(); route(true); });
       if (needML()) bringML(); else soon(bringML);
