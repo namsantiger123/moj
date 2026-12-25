@@ -39,16 +39,41 @@
     }
     return out.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
   }
-  function renderStmt(text) {
+  /* 문제 본문(prob=true)에서는 (가)(나)·글머리 줄과 '다음 조건' 뒤 문단을 상자로, 수식만 있는 줄과 구간별 함수는 가운데로 */
+  const CONDL = /^(\((가|나|다|라|마)\)|-\s|●)/, CONDE = /^\(([A-Da-d]|i{1,3}|iv|v)\)\s/;
+  const MLINE = /^(\$[^$]+\$[,.\s]*)+$/, CENTER = '<div class="mline">';
+  const mline = (ls) => `${CENTER}${ls.map((l) => inline(l.trim().replace(/\$([^$]+)\$/g, (m, t) => `$\\displaystyle ${t}$`))).join('<br>')}</div>`;
+  function para(s, prob) {
+    if (prob) {
+      /* 구간별 함수는 한 줄로 떼어 가운데에. 뒤따르는 쉼표는 같이 옮긴다 */
+      s = s.replace(/(^|[^$])\$(?!\$)([^$]*\\begin\{(?:cases|array)\}[^$]*)\$([,.]?)/g, (m, a, t, c) => `${a}$$${t}${c}$$`);
+    }
+    return s.split(/(\$\$[^$]+\$\$)/).map((x) => (/^\$\$/.test(x) ? inline(x) : x.replace(/^[ \n]+|[ \n]+$/g, '').split('\n').map(inline).join('<br>'))).join('');
+  }
+  function renderStmt(text, prob) {
     const blocks = String(text || '').replace(/\r/g, '').replace(/(<|&lt;)br\s*\/?(>|&gt;)/gi, '\n\n').replace(/(<|&lt;)\/?b(>|&gt;)/gi, '**').split(/\n{2,}/);
-    return blocks.map((b) => {
-      const lines = b.split('\n');
+    const ja = /[\u3040-\u30ff]/.test(String(text)), out = []; let prev = '';
+    const cond = (ls) => { const h = ls.map((l) => `<div class="cl">${inline(l.replace(/^>\s?/, ''))}</div>`).join(''), z = out[out.length - 1]; if (z && z.k === 'c') z.h += h; else out.push({ k: 'c', h }); };
+    const isC = (l) => l.startsWith('>') || (prob && !ja && (CONDL.test(l) || CONDE.test(l)));
+    blocks.forEach((b) => {
+      if (!b.trim()) return;
+      const lines = b.split('\n'), before = prev; prev = b;
       /* 그림: 한 줄에 ![설명](fig/파일.png) 만 쓴다. 사이트 안 fig 폴더의 그림만 허용 */
       const fm = b.trim().match(/^!\[([^\]]*)\]\((fig\/[A-Za-z0-9_\-]+\.(?:png|svg|jpg|webp))\)$/);
-      if (fm) return `<figure class="fig"><img src="${fm[2]}" alt="${esc(fm[1] || '그림')}" loading="lazy"></figure>`;
-      if (lines.every((l) => l.startsWith('>'))) return `<div class="cond">${lines.map((l) => inline(l.replace(/^>\s?/, ''))).join('<br>')}</div>`;
-      return `<p>${lines.map(inline).join('<br>')}</p>`;
-    }).join('');
+      if (fm) { out.push({ h: `<figure class="fig"><img src="${fm[2]}" alt="${esc(fm[1] || '그림')}" loading="lazy"></figure>` }); return; }
+      if (lines.every((l) => l.startsWith('>'))) { cond(lines); return; }
+      if (prob && !b.includes('$$')) {
+        if (lines.every((l) => MLINE.test(l.trim()))) { out.push({ h: mline(lines) }); return; }
+        if (!ja && /(다음 (두 |세 |네 )?조건|the following (two |three )?conditions?)/.test(before) && !/^\(\d\)/.test(b) && !lines.some(isC) && !/구하시오|하자\.|Find |\bLet /.test(b)) { cond(lines); return; }
+        const isM = (l) => MLINE.test(l.trim()) && /[=<>]|\\(le|ge|ne|sum|int|frac)/.test(l);
+        if (lines.some(isC) || lines.some(isM)) {
+          let buf = []; const flush = () => { if (buf.length) out.push({ h: `<p>${para(buf.join('\n'), prob)}</p>` }); buf = []; };
+          lines.forEach((l) => { if (isC(l)) { flush(); cond([l]); } else if (isM(l)) { flush(); out.push({ h: mline([l]) }); } else buf.push(l); }); flush(); return;
+        }
+      }
+      out.push({ h: `<p>${para(b, prob)}</p>` });
+    });
+    return out.map((x) => (x.k === 'c' ? `<div class="cond">${x.h}</div>` : x.h)).join('');
   }
   const fmtTime = (t) => { if (!t) return '관리자 자동'; const d = new Date(t); const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}.${p(d.getMonth() + 1)}.${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
   function badge(lv, cls = '') {
@@ -247,7 +272,7 @@
   const filt = { course: '', subject: '', tier: '', state: '' };
   const sortBy = { key: 'id', dir: 1 };
   /* ───────── 문제 언어: 한국어 / 영어(일본 본고사는 일본어 원문) ───────── */
-  const TR_V = 13, UI_V = 2;
+  const TR_V = 14, UI_V = 2;
   /* LG: 사이트 전체 언어, LJ: 일본 본고사 문제만 따로 고른 언어(없으면 LG를 따른다) */
   let LG = 'ko', LJ = null; const lazy = {};
   try { LG = localStorage.getItem('moj-lang') === 'alt' ? 'alt' : 'ko'; LJ = localStorage.getItem('moj-jp'); } catch (e) {}
@@ -296,10 +321,10 @@
     const box = document.getElementById('pstmt'), e = trOf(p); if (!box) return;
     view.querySelector('.ptitle').innerHTML = inline(ptx(p, (e && e.t) || p.title));
     box.lang = e ? (e.j ? 'ja' : 'en') : 'ko';
-    const orig = (sum) => `<details><summary>${T_(sum)}</summary>${renderStmt(p.statement)}</details>`;
-    box.innerHTML = e && e.j ? `${renderStmt(e.j)}<div lang="ko" class="janote"><p class="small muted">${T_(e.m ? '시험지 문제를 이 사이트의 답 형식에 맞게 고친 글입니다.' : '시험지 원문입니다.')}</p>${orig('한국어 문제 보기')}</div>`
-      : e ? renderStmt(e.s) + (fresh(e, p) ? '' : `<div class="janote">${orig('한국어 문제 보기')}</div>`)
-        : (lgOf(p) === 'alt' && window.MOJ_TR ? `<p class="small muted">${T_('이 문제는 아직 번역이 없어 한국어로 보여 드립니다.')}</p>` : '') + renderStmt(p.statement);
+    const orig = (sum) => `<details><summary>${T_(sum)}</summary>${renderStmt(p.statement, true)}</details>`;
+    box.innerHTML = e && e.j ? `${renderStmt(e.j, true)}<div lang="ko" class="janote"><p class="small muted">${T_(e.m ? '시험지 문제를 이 사이트의 답 형식에 맞게 고친 글입니다.' : '시험지 원문입니다.')}</p>${orig('한국어 문제 보기')}</div>`
+      : e ? renderStmt(e.s, true) + (fresh(e, p) ? '' : `<div class="janote">${orig('한국어 문제 보기')}</div>`)
+        : (lgOf(p) === 'alt' && window.MOJ_TR ? `<p class="small muted">${T_('이 문제는 아직 번역이 없어 한국어로 보여 드립니다.')}</p>` : '') + renderStmt(p.statement, true);
     view.querySelectorAll('#slots .lab').forEach((x, i) => { x.innerHTML = inline((e && e.l && e.l[i]) || p.parts[i].label || ''); });
   }
   function route(keep) {
@@ -418,7 +443,7 @@
           ${today ? `<span class="k">${allDone ? '다시 풀어 볼 문제' : done ? '다음으로 풀어 볼 문제' : '오늘 풀어 볼 문제'} · ${today.id}번</span>
           <div class="row">${badge(today.lv)}<span class="small" style="opacity:.8">${esc(today.subject || '')}</span></div>
           <h2>${inline(ptl(today))}</h2>
-          <div class="stmt">${renderStmt(pst(today))}</div>
+          <div class="stmt">${renderStmt(pst(today), true)}</div>
           <div class="row"><a class="btn pri" href="#p-${today.id}">풀러 가기</a><button class="btn tskip" type="button" id="tskip" data-id="${today.id}">다른 문제</button></div>` : `<span class="k">오늘 풀어 볼 문제</span><h2>아직 문제가 없습니다</h2><a class="btn pri" href="#new">문제 만들기</a>`}
         </div>
         <a class="panel mecard" href="#profile" style="text-decoration:none">
@@ -1026,7 +1051,7 @@
     }
     function drawPreview() {
       $('pvt').textContent = d.title || '제목';
-      $('pvb').innerHTML = renderStmt(d.statement) || '<span class="muted">본문을 쓰면 여기에 보입니다.</span>';
+      $('pvb').innerHTML = renderStmt(d.statement, true) || '<span class="muted">본문을 쓰면 여기에 보입니다.</span>';
     }
     /* 정답 칸 목록 (answers 배열 하나) */
     function answerList(host, arr, type, onChange) {
