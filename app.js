@@ -53,7 +53,7 @@
   function renderStmt(text, prob) {
     const blocks = String(text || '').replace(/\r/g, '').replace(/(<|&lt;)br\s*\/?(>|&gt;)/gi, '\n\n').replace(/(<|&lt;)\/?b(>|&gt;)/gi, '**').split(/\n{2,}/);
     const ja = /[\u3040-\u30ff]/.test(String(text)), out = []; let prev = '';
-    const cond = (ls) => { const h = ls.map((l) => `<div class="cl">${inline(l.replace(/^>\s?/, ''))}</div>`).join(''), z = out[out.length - 1]; if (z && z.k === 'c') z.h += h; else out.push({ k: 'c', h }); };
+    const cond = (ls) => { const h = ls.map((l) => `<div class="cdl">${inline(l.replace(/^>\s?/, ''))}</div>`).join(''), z = out[out.length - 1]; if (z && z.k === 'c') z.h += h; else out.push({ k: 'c', h }); };
     const isC = (l) => l.startsWith('>') || (prob && !ja && (CONDL.test(l) || CONDE.test(l)));
     blocks.forEach((b) => {
       if (!b.trim()) return;
