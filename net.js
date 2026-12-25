@@ -207,6 +207,9 @@ if (!isAdmin()) return all('problem_secrets', 'id,answers,solution', 'id'); /* �
   /* 방금 낸 제출을 지난번 자료에 더해 둔다: 바로 다시 열어도 푼 것으로 보인다 (다음 접속 때 서버 기록으로 바뀐다) */
   N.note = async (s) => { const k = 'snap:' + (N.user ? N.user.id : ''), x = await cget(k); if (x && x.subs) { x.subs.push({ id: s.id, pid: s.pid, answer: s.ans, verdict: s.v, created_at: new Date(s.at).toISOString() }); cput(k, x); } };
   N.submit = async (pid, answer) => {
+    /* 글자로 그냥 친 영어 낱말(divergent 등)은 서버 채점기가 읽는 꼴로 바꿔 보낸다 */
+    const word = (x) => { const w = String(x).replace(/\\?\s|\\[,;:!]/g, '').toLowerCase(); return /^(divergent|diverges|diverge|none|dne)$/.test(w) ? `\\text{${w}}` : x; };
+    answer = Array.isArray(answer) ? answer.map(word) : typeof answer === 'string' ? word(answer) : answer;
     const { data, error } = await sb.functions.invoke('judge', { body: { pid, answer } });
     if (error) {
       let msg = '';
