@@ -254,6 +254,16 @@ if (!isAdmin()) return all('problem_secrets', 'id,answers,solution', 'id'); /* �
     log('서버의 기존 문제와 비교하는 중');
     const oldP = await fetchAll('problems', 'id,data,status'), oldS = await fetchAll('problem_secrets', 'id,answers,solution');
     const pm = new Map((oldP || []).map((r) => [r.id, canon(r.data) + '|' + r.status]));
+    /* 이미 있는 문제의 난이도(레벨·채점표)는 서버 값을 지킨다. 묶음이 일부러 바꾸려는 것만 setLevels에 적는다 */
+    const setLv = new Set(pack.setLevels || []); let kept = 0;
+    const om = new Map((oldP || []).map((r) => [r.id, r.data || {}]));
+    pack = Object.assign({}, pack, { problems: pack.problems.map((p) => {
+      const o = om.get(p.id); if (!o || o.lv == null || setLv.has(p.id)) return p;
+      if (o.lv !== p.data.lv) kept++;
+      const data = Object.assign({}, p.data, { lv: o.lv }); if (o.rubric) data.rubric = o.rubric; else delete data.rubric;
+      return Object.assign({}, p, { data });
+    }) });
+    if (kept) log(`서버에서 바꾼 난이도 ${kept}개는 그대로 둡니다`);
     const sm = new Map((oldS || []).map((r) => [r.id, canon(r.answers) + '|' + (r.solution || '')]));
     const probs = oldP ? pack.problems.filter((p) => pm.get(p.id) !== canon(p.data) + '|' + p.status) : pack.problems;
     const secs = oldS ? pack.secrets.filter((s) => sm.get(s.id) !== canon(s.answers) + '|' + (s.solution || '')) : pack.secrets;
