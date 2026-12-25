@@ -676,7 +676,9 @@
 
   /* ───────────────────────── 유형별 채점 ───────────────────────── */
   function prep(input) {
-    const toks = tokenize(input);
+    /* 글자로 그냥 친 영어 낱말(divergent 등)도 특수 답으로 읽는다 */
+    const w = String(input).replace(/\\?\s|\\[,;:!]/g, '').toLowerCase();
+    const toks = tokenize(/^[a-z]{3,}$/.test(w) && SPECIAL[w] ? `\\text{${w}}` : input);
     if (!toks.length) fail('답을 입력하세요.');
     return toks;
   }
