@@ -16,7 +16,7 @@
 <script>try{var T=JSON.parse(localStorage.getItem('moj-skin')||'{}'),R=document.documentElement;if(T.skin)R.dataset.skin=T.skin;if(T.mode)R.dataset.theme=T.mode;if(T.pat)R.dataset.pat=T.pat}catch(e){}</script>
 <link rel="stylesheet" href="style.css?v=1fbeb1f181">
 <link rel="stylesheet" href="pages.css?v=d14697e11c">
-<link rel="stylesheet" href="design.css?v=3d1eb6fd1e">
+<link rel="stylesheet" href="design.css?v=4bc5bee157">
 </head>
 <body>
 <header>
@@ -46,6 +46,7 @@
       <a href="#new" data-nav="new">문제 만들기</a>
       <a href="#data" data-nav="data">데이터</a>
       <a href="#review" data-nav="review" hidden>관리</a>
+      <button class="nout" id="nout" type="button" hidden>로그아웃</button>
       <button class="nlang" type="button" lang="en">English</button>
     </nav>
   </div>
@@ -61,7 +62,7 @@
 <script defer src="vendor/supabase/supabase.js?v=8001c92b69"></script>
 <script defer src="net.js?v=6b2e9e6d02"></script>
 <script defer src="social.js?v=8a0060485e"></script>
-<script defer src="app.js?v=03f42d506e"></script>
+<script defer src="app.js?v=792e04443b"></script>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l]),.pinfo td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;const h=c.closest('table').tHead;c.dataset.l=h&&h.rows[0].cells[i]?h.rows[0].cells[i].textContent:''}}).observe(document.body,{childList:true,subtree:true})</script>
 </body>
 </html>

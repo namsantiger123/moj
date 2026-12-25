@@ -330,3 +330,6 @@ nav .nlang{display:none}
 /* 보내는 중·실패한 메시지 */
 .cm.out .cb{opacity:.65}.cm.err .cb{border:1px solid var(--bad);background:none}
 .today .tskip{background:transparent;border-color:rgba(255,255,255,.4);color:#fff}
+
+nav .nout{background:none;border:0;color:#AEB5C4;font:inherit;font-size:inherit;padding:10px 11px;cursor:pointer;text-align:left;white-space:nowrap}nav .nout:hover{color:#fff}nav .nout[hidden]{display:none}
+@media(max-width:900px){header.open nav .nout:not([hidden]){display:block;padding:11px 4px;border:1px solid rgba(255,255,255,.35);border-radius:8px;color:#fff;text-align:center;font-size:15px}}

@@ -167,8 +167,10 @@
     return Math.round((100 * ss.filter((s) => s.v === 'AC').length) / ss.length) + '%';
   }
 
+  async function logout() { await N.signOut(); await reload(); drawMe(); toast('로그아웃했습니다.'); location.hash = '#home'; }
   function drawMe() {
     const me = document.getElementById('me');
+    const no = document.getElementById('nout'); if (no) { no.hidden = !(ONLINE && N.me); no.onclick = logout; }
     if (ONLINE && !N.me) { me.innerHTML = '<span class="btn sm">로그인</span>'; me.setAttribute('href', '#login'); me.setAttribute('aria-label', '로그인'); return; }
     me.setAttribute('href', '#profile');
     const r = S.rating(db), ut = S.userTier(r.total);
@@ -845,7 +847,7 @@
           ${avatarHtml(db.profile)}
           <div><div class="row"><h1 class="pname">${esc(db.profile.name)}</h1></div>
           <p class="pbio">${esc(db.profile.bio || (other ? '' : '상태 메시지를 적어 보세요.'))}</p></div>
-          ${other ? '' : '<button class="btn sm" id="pedit" style="margin-left:auto">꾸미기</button>'}
+          ${other ? '' : `<div class="row" style="margin-left:auto"><button class="btn sm" id="pedit">꾸미기</button>${ONLINE && N.me ? '<a class="btn sm" href="#account">계정</a><button class="btn sm" id="pout">로그아웃</button>' : ''}</div>`}
         </div>
       </section>
       <section class="pstats">
@@ -880,6 +882,7 @@
       </section>
       <div id="pdlg"></div>`;
     if (other) return;
+    { const po = document.getElementById('pout'); if (po) po.addEventListener('click', logout); }
     document.getElementById('pedit').addEventListener('click', () => {
       const box = document.getElementById('pdlg');
       const myTi = ut.lv ? Math.ceil(ut.lv / 5) - 1 : -1;
@@ -1288,7 +1291,7 @@
         <div class="row"><button class="btn" id="npgo">바꾸기</button><span class="small" id="npmsg"></span></div></section>
       ${(db.hidden || []).some((p) => p.author === N.user.id) ? `<section class="panel"><div class="ph"><h2>내가 낸 문제</h2></div><table><tbody>${db.hidden.filter((p) => p.author === N.user.id).map((p) => `<tr><td class="n">${p.id}</td><td><a href="#p-${p.id}">${inline(ptl(p))}</a></td><td class="small">${p.status === 'pending' ? '승인 대기' : '반려'}${p.note ? ' · ' + esc(p.note) : ''}</td></tr>`).join('')}</tbody></table></section>` : ''}
     </div>`;
-    document.getElementById('aout').addEventListener('click', async () => { await N.signOut(); await reload(); location.hash = '#home'; });
+    document.getElementById('aout').addEventListener('click', logout);
     document.getElementById('npgo').addEventListener('click', async () => {
       const a = document.getElementById('np1').value, b = document.getElementById('np2').value, m = document.getElementById('npmsg');
       if (a !== b) { m.textContent = '두 칸이 다릅니다.'; return; }
