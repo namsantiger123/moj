@@ -133,6 +133,7 @@
     const s = String(src == null ? '' : src)
       .replace(/\\exponentialE(?![a-zA-Z])/g, 'e').replace(/\\imaginaryI(?![a-zA-Z])/g, 'i').replace(/\\differentialD(?![a-zA-Z])/g, 'd').replace(/[−–—]/g, '-').replace(/×|·|⋅/g, '\\cdot ').replace(/÷/g, '\\div ')
       .replace(/≤/g, '\\le ').replace(/≥/g, '\\ge ').replace(/≠/g, '\\ne ').replace(/∞/g, '\\infty ').replace(/π/g, '\\pi ')
+      .replace(/((?:^|[^A-Za-z)\]}_^]|\\cdot|\\times)\s*|(?=\{\s*\}))(?:\{\s*\})?\s*_\s*(\{(?:[^{}]|\{[^{}]*\})*\}|[0-9A-Za-z])\s*(?:\\mathrm\s*\{\s*C\s*\}|\\mathrm\s*C|\\operatorname\s*\{\s*C\s*\}|\{\s*C\s*\}|C)\s*_\s*(\{(?:[^{}]|\{[^{}]*\})*\}|[0-9A-Za-z])/g, (m, p, n, r) => p + ' \\binom{' + n + '}{' + r + '}')
       .replace(/√/g, '\\sqrt ').replace(/∪/g, '\\cup ').replace(/∅/g, '\\emptyset ').replace(/ℝ/g, '\\mathbb{R}')
       .replace(/[αβγδθλμσφωε]/g, (c) => '\\' + GREEK_CH[c] + ' ');
     let i = 0;
