@@ -91,7 +91,7 @@
   /* ───────── 저장소 (localStorage, 안 되면 메모리) ───────── */
   const SAMPLES = []; /* 온라인 판: 문제는 서버에서 받는다 */
   const SAMPLE_BOOKS = [];
-  const SAMPLE_REV = 11;
+  const SAMPLE_REV = 12;
   /* 기출 문제 은행 (bank.js). 예시 문제와 달리 '예시 지우기'로 지워지지 않는다 */
   const BANK = (window.MOJ_BANK || []).map((p) => Object.assign({ bank: true, created: Date.UTC(2026, 11, 19) + p.id }, p));
   const BANK_BOOKS = window.MOJ_BANK_BOOKS || [];
@@ -272,7 +272,7 @@
   const filt = { course: '', subject: '', tier: '', state: '' };
   const sortBy = { key: 'id', dir: 1 };
   /* ───────── 문제 언어: 한국어 / 영어(일본 본고사는 일본어 원문) ───────── */
-  const TR_V = 32, UI_V = 3;
+  const TR_V = 33, UI_V = 3;
   /* LG: 사이트 전체 언어, LJ: 일본 본고사 문제만 따로 고른 언어(없으면 LG를 따른다) */
   let LG = 'ko', LJ = null; const lazy = {};
   try { LG = localStorage.getItem('moj-lang') === 'alt' ? 'alt' : 'ko'; LJ = localStorage.getItem('moj-jp'); } catch (e) {}

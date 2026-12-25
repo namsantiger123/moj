@@ -11,7 +11,7 @@ body{background-color:var(--bg);background-image:linear-gradient(var(--grid) 1px
 header{background:var(--navy);border-bottom:0;color:#EEF0F4;box-shadow:0 2px 0 var(--ac)}
 header a{color:#EEF0F4}header a:hover{color:#FFD2BC}
 .logo{align-items:center}
-.logo b{display:inline-grid;place-items:center;min-width:52px;height:34px;padding:0 8px;border:1.5px solid #EEF0F4;border-radius:6px;font-size:20px;letter-spacing:.04em}
+.logo .lm{height:36px;width:auto;flex:none;color:#EEF0F4;--lg:#F29A6E}
 .logo span{color:#AEB5C4;font-style:italic;font-size:14px}
 header input[type=search]{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.18);color:#EEF0F4}
 header input[type=search]::placeholder{color:#9AA3B5}
